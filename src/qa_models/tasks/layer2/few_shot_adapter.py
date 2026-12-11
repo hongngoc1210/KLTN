@@ -48,22 +48,11 @@ class MultimodalFewShotLayer2Adapter(GenerativeLayer2Adapter):
             ),
         ),
         (
-            "unsupported_null",
+            "unsupported",
             lambda example: bool(
                 (row := _single_annotation(example))
                 and row.get("label") == "unsupported"
                 and row.get("evidence") is None
-                and row.get("repair_action") != "replace_span"
-            ),
-        ),
-        (
-            "unsupported_replace",
-            lambda example: bool(
-                (row := _single_annotation(example))
-                and row.get("label") == "unsupported"
-                and row.get("repair_action") == "replace_span"
-                and isinstance(row.get("evidence"), str)
-                and row["evidence"].strip()
             ),
         ),
         ("multiple_spans", lambda example: len(_annotations(example)) >= 2),

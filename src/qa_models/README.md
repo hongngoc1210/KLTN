@@ -184,7 +184,7 @@ python qa_models/main.py \
   --config-file qa_models/configs/layer2/gemma4_e4b_zero_shot.toml \
   --stage evaluate
 
-# Few-shot tầng 2: tự chọn 5 kiểu demonstration từ train, không cập nhật trọng số.
+# Few-shot tầng 2: tự chọn 4 kiểu demonstration từ train, không cập nhật trọng số.
 python qa_models/main.py \
   --config-file qa_models/configs/layer2/qwen35_4b_few_shot.toml \
   --stage evaluate

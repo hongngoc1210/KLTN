@@ -9,7 +9,7 @@ from qa_models.tasks.layer3.labels import DIAGNOSIS_LABELS
 from qa_models.tasks.layer3.records import DiagnosisExample
 
 
-PROMPT_VERSION = "layer3-gold-span-diagnosis-baseline-v4"
+PROMPT_VERSION = "layer3-gold-span-diagnosis-baseline-v5-six-class"
 LABELS = DIAGNOSIS_LABELS
 
 SYSTEM_PROMPT = """Bạn là chuyên gia phân loại lỗi hallucination trong câu trả lời tiếng Việt.
@@ -27,16 +27,12 @@ BƯỚC 1: Span có bị CONTEXT bác bỏ hay không?
 BƯỚC 2A: Nếu KHÔNG CÓ CĂN CỨ, chọn một nhãn
 1. unsupported_reference: viện dẫn hoặc quy thông tin cho nguồn, văn bản, điều khoản mà CONTEXT không đủ căn cứ xác minh việc viện dẫn đó.
 2. unsupported_addition: thông tin khác không có căn cứ, gồm thêm chi tiết, thu hẹp phạm vi, suy diễn.
-3. other: không khớp hai nhãn trên.
 
 BƯỚC 2B: Nếu MÂU THUẪN, xem phần khác biệt nhỏ nhất giữa span và CONTEXT, rồi chọn nhãn ĐẦU TIÊN phù hợp theo thứ tự:
-1. incorrect_reference: sai số hiệu, điều/khoản, tên văn bản hoặc nguồn mà CONTEXT xác định được.
-2. sino_vietnamese_term_confusion: nhầm lẫn giữa hai thuật ngữ Hán-Việt hoặc chuyên ngành dễ nhầm trong cùng hệ khái niệm nhưng khác nghĩa (ví dụ: tạm giữ / tạm giam). Không dùng chỉ vì span có từ chuyên ngành.
-3. numerical_distortion: sai số lượng, giá trị, tỷ lệ, đơn vị, so sánh định lượng. Không gồm thời điểm, thời hạn hoặc thời lượng.
-4. circumstance_error: sai thời điểm, thời hạn, thời lượng, địa điểm sự kiện, điều kiện, phạm vi áp dụng hoặc mức độ bắt buộc.
-5. entity_substitution: thay tên hoặc danh tính người, tổ chức, cơ quan; sai danh xưng, giới tính, vai vế hoặc đại từ của một biểu thức được viết rõ; hoặc gán hành động cho sai chủ thể khi CONTEXT lược chủ ngữ nhưng ngữ cảnh xác định được chủ thể đúng. Không đoán chủ thể khi quy chiếu còn mơ hồ.
-6. predicate_error: sai hành động, trạng thái, quan hệ, xu hướng, phủ định, nhân quả.
-7. other: có mâu thuẫn nhưng không khớp bước nào.
+1. numerical_distortion: sai số lượng, giá trị, tỷ lệ, đơn vị, so sánh định lượng. Không gồm thời điểm, thời hạn hoặc thời lượng.
+2. circumstance_error: sai thời điểm, thời hạn, thời lượng, địa điểm sự kiện, điều kiện, phạm vi áp dụng hoặc mức độ bắt buộc.
+3. entity_substitution: thay tên hoặc danh tính người, tổ chức, cơ quan; sai danh xưng, giới tính, vai vế hoặc đại từ của một biểu thức được viết rõ; hoặc gán hành động cho sai chủ thể khi CONTEXT lược chủ ngữ nhưng ngữ cảnh xác định được chủ thể đúng. Không đoán chủ thể khi quy chiếu còn mơ hồ.
+4. predicate_error: sai hành động, trạng thái, quan hệ, xu hướng, phủ định, nhân quả.
 
 QUY TẮC XUẤT
 Chỉ xuất một JSON duy nhất, không markdown, không giải thích:

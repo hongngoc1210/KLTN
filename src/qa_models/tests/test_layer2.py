@@ -327,7 +327,7 @@ class Layer2GenerativeTests(unittest.TestCase):
         self.assertIn(query.answer, messages[-1]["content"])
         self.assertNotIn('"spans"', messages[-1]["content"])
 
-    def test_few_shot_selection_covers_five_extraction_patterns(self) -> None:
+    def test_few_shot_selection_covers_four_final_data_patterns(self) -> None:
         examples = [
             Example("no", "c", "q", "a", "no_hallucination", {"span_label": []}),
             Example(
@@ -344,15 +344,7 @@ class Layer2GenerativeTests(unittest.TestCase):
                 "q",
                 "thêm",
                 "extrinsic_hallucination",
-                {"span_label": [{"span": "thêm", "evidence": None, "label": "unsupported", "repair_action": "delete_span"}]},
-            ),
-            Example(
-                "replace",
-                "quy định pháp luật",
-                "q",
-                "Bộ luật Dân sự",
-                "extrinsic_hallucination",
-                {"span_label": [{"span": "Bộ luật Dân sự", "evidence": "quy định pháp luật", "label": "unsupported", "repair_action": "replace_span"}]},
+                {"span_label": [{"span": "thêm", "evidence": None, "label": "unsupported"}]},
             ),
             Example(
                 "mixed",
@@ -369,14 +361,13 @@ class Layer2GenerativeTests(unittest.TestCase):
             seed=42,
             max_demo_chars=1000,
         )
-        self.assertEqual(len(selected), 5)
+        self.assertEqual(len(selected), 4)
         self.assertEqual(
             categories,
             [
                 "no_hallucination",
                 "contradicted",
-                "unsupported_null",
-                "unsupported_replace",
+                "unsupported",
                 "multiple_spans",
             ],
         )

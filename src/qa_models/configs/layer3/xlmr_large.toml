@@ -1,7 +1,7 @@
 [data]
-train_path = "qa_models/data/train.json"
-validation_path = "qa_models/data/dev.json"
-test_path = "qa_models/data/test.json"
+train_path = "fixed_data/data/train.json"
+validation_path = "fixed_data/data/dev.json"
+test_path = "fixed_data/data/test.json"
 id_field = "qa_id"
 context_field = "content"
 question_field = "question"
@@ -31,7 +31,7 @@ train_batch_size = 2
 eval_batch_size = 4
 gradient_accumulation_steps = 8
 max_length = 512
-output_dir = "qa_models/outputs/layer3/xlmr_large_inverse_sqrt"
+output_dir = "qa_models/outputs/layer3/six_class/xlmr_large_inverse_sqrt"
 
 [training.params]
 weight_decay = 0.01

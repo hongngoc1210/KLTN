@@ -106,7 +106,7 @@ class Layer3DataAndMetricTests(unittest.TestCase):
     def test_explicit_offsets_distinguish_repeated_strings(self):
         x = replace(source(), answer="Huế Huế", metadata={"span_label": [
             {"span": "Huế", "span_offset": [0, 3], "diagnosis": "entity_substitution"},
-            {"span": "Huế", "span_offset": [4, 7], "diagnosis": "other"},
+            {"span": "Huế", "span_offset": [4, 7], "diagnosis": "predicate_error"},
         ]})
         examples = diagnosis_examples([x])
         self.assertNotEqual(examples[0].example_id, examples[1].example_id)
@@ -115,20 +115,25 @@ class Layer3DataAndMetricTests(unittest.TestCase):
     def test_rejects_missing_labels_ungrounded_and_invalid_offsets(self):
         for row in ({"span": "Huế"}, {"span": "Huế", "diagnosis": "invented"},
                     {"span": "Huế", "diagnosis": "implicit_subject_drift"},
-                    {"span": "missing", "diagnosis": "other"},
-                    {"span": "Huế", "diagnosis": "other", "span_offset": [1, 3]}):
+                    {"span": "Huế", "diagnosis": "incorrect_reference"},
+                    {"span": "Huế", "diagnosis": "sino_vietnamese_term_confusion"},
+                    {"span": "Huế", "diagnosis": "other"},
+                    {"span": "missing", "diagnosis": "predicate_error"},
+                    {"span": "Huế", "diagnosis": "predicate_error", "span_offset": [1, 3]}):
             with self.subTest(row=row), self.assertRaises(ValueError):
                 diagnosis_examples([replace(source(), metadata={"span_label": [row]})])
 
-    def test_fixed_nine_class_macro_includes_absent_classes(self):
+    def test_fixed_six_class_macro_includes_absent_classes(self):
         x = span()
         metrics = diagnosis_metrics([x], [DiagnosisPrediction(x.example_id, x.label)])
         self.assertEqual(metrics["accuracy"], 1.0)
         self.assertEqual(metrics["macro_f1"], 1 / len(DIAGNOSIS_LABELS))
         self.assertEqual(metrics["macro_f1_present_classes"], 1.0)
-        self.assertEqual(metrics["per_class"]["incorrect_reference"]["support"], 0)
-        self.assertEqual(metrics["num_classes"], 9)
-        self.assertNotIn("implicit_subject_drift", metrics["per_class"])
+        self.assertEqual(metrics["per_class"]["unsupported_reference"]["support"], 0)
+        self.assertEqual(metrics["num_classes"], 6)
+        for legacy in ("implicit_subject_drift", "incorrect_reference",
+                       "sino_vietnamese_term_confusion", "other"):
+            self.assertNotIn(legacy, metrics["per_class"])
 
     def test_perfect_all_classes_and_parse_failure_stays_wrong(self):
         examples = [replace(span(), example_id=str(i), label=label)
@@ -137,28 +142,35 @@ class Layer3DataAndMetricTests(unittest.TestCase):
         self.assertEqual(diagnosis_metrics(examples, predictions)["macro_f1"], 1.0)
         predictions[0] = replace(predictions[0], parse_error=True)
         metrics = diagnosis_metrics(examples, predictions)
-        self.assertAlmostEqual(metrics["macro_f1"], 8 / 9)
-        self.assertAlmostEqual(metrics["accuracy"], 8 / 9)
+        self.assertAlmostEqual(metrics["macro_f1"], 5 / 6)
+        self.assertAlmostEqual(metrics["accuracy"], 5 / 6)
         self.assertEqual(metrics["parse_error_count"], 1)
         with self.assertRaises(ValueError):
             diagnosis_metrics(examples, predictions[::-1])
 
     def test_parser_has_no_valid_class_fallback(self):
         for text in ('{"diagnosis":"invented"}', 'other', '{}', '{"diagnosis":null}',
-                     '{"diagnosis":"implicit_subject_drift"}'):
+                     '{"diagnosis":"implicit_subject_drift"}', '{"diagnosis":"other"}',
+                     '{"diagnosis":"incorrect_reference"}',
+                     '{"diagnosis":"sino_vietnamese_term_confusion"}'):
             prediction = parse_diagnosis(text, "x")
             self.assertTrue(prediction.parse_error)
             self.assertIsNone(prediction.label)
-        self.assertEqual(parse_diagnosis('```json\n{"diagnosis":"other"}\n```', "x").label, "other")
+        self.assertEqual(
+            parse_diagnosis('```json\n{"diagnosis":"entity_substitution"}\n```', "x").label,
+            "entity_substitution",
+        )
 
     def test_baseline_prompt_uses_only_canonical_diagnosis_labels(self):
         self.assertIs(LABELS, DIAGNOSIS_LABELS)
-        self.assertEqual(PROMPT_VERSION, "layer3-gold-span-diagnosis-baseline-v4")
-        self.assertEqual(len(DIAGNOSIS_LABELS), 9)
-        self.assertNotIn("implicit_subject_drift", SYSTEM_PROMPT)
+        self.assertEqual(PROMPT_VERSION, "layer3-gold-span-diagnosis-baseline-v5-six-class")
+        self.assertEqual(len(DIAGNOSIS_LABELS), 6)
+        for legacy in ("implicit_subject_drift", "incorrect_reference",
+                       "sino_vietnamese_term_confusion", "other"):
+            self.assertNotIn(legacy, SYSTEM_PROMPT)
         definitions = re.findall(r"^\d+\. ([a-z_]+):", SYSTEM_PROMPT, re.MULTILINE)
         self.assertEqual(set(definitions), set(DIAGNOSIS_LABELS))
-        self.assertEqual(len(definitions), len(DIAGNOSIS_LABELS) + 1)  # other in both branches
+        self.assertEqual(len(definitions), len(DIAGNOSIS_LABELS))
         for label in DIAGNOSIS_LABELS:
             text = target_json(replace(span(), label=label))
             prediction = parse_diagnosis(text, "x")
@@ -173,7 +185,7 @@ class Layer3DataAndMetricTests(unittest.TestCase):
 
     def test_query_prompt_does_not_contain_gold_attributes(self):
         x = span()
-        self.assertEqual(user_prompt(x), user_prompt(replace(x, label="other")))
+        self.assertEqual(user_prompt(x), user_prompt(replace(x, label="predicate_error")))
         self.assertNotIn("repair_action", user_prompt(x))
         self.assertNotIn("EVIDENCE", user_prompt(x))
         self.assertNotIn('"diagnosis":"entity_substitution"', user_prompt(x))
@@ -185,7 +197,7 @@ class Layer3DataAndMetricTests(unittest.TestCase):
         self.assertEqual([x.label for x in selected], list(DIAGNOSIS_LABELS))
         self.assertEqual(selected, GenerativeLayer3Adapter.select_demonstrations(
             train[::-1], shots_per_label=1, seed=42))
-        self.assertEqual(len(build_messages(span(), selected)), 20)
+        self.assertEqual(len(build_messages(span(), selected)), 14)
         with self.assertRaisesRegex(ValueError, "source QA"):
             build_messages(train[0], selected)
         with self.assertRaisesRegex(ValueError, "Not enough TRAIN"):
@@ -193,7 +205,7 @@ class Layer3DataAndMetricTests(unittest.TestCase):
 
 
 class Layer3AdapterTests(unittest.TestCase):
-    def test_all_nine_configs_load_with_separate_outputs_and_correct_heads(self):
+    def test_all_configs_use_final_data_and_separate_six_class_outputs(self):
         paths = sorted((ROOT / "configs/layer3").glob("*.toml"))
         self.assertEqual(len(paths), 9)
         outputs = set()
@@ -201,7 +213,10 @@ class Layer3AdapterTests(unittest.TestCase):
             cfg = load_config(path)
             cls = load_adapter_class(cfg.model.adapter)
             self.assertEqual(cfg.model.params["task"], "layer3")
-            self.assertIn("/layer3/", str(cfg.training.output_dir))
+            self.assertIn("/layer3/six_class/", str(cfg.training.output_dir))
+            self.assertIn("/fixed_data/data/", str(cfg.data.train_path))
+            self.assertIn("/fixed_data/data/", str(cfg.data.validation_path))
+            self.assertIn("/fixed_data/data/", str(cfg.data.test_path))
             outputs.add(cfg.training.output_dir)
             if cfg.training.enabled:
                 instance = cls(cfg)
@@ -253,7 +268,7 @@ class Layer3AdapterTests(unittest.TestCase):
                 model.fit([x], [x])
                 predictions = model.predict([x])
                 self.assertIn(predictions[0].label, DIAGNOSIS_LABELS)
-                self.assertEqual(len(predictions[0].scores), 9)
+                self.assertEqual(len(predictions[0].scores), 6)
                 path = Path(temporary) / "artifacts"
                 model.save(path)
                 restored = EncoderLayer3Adapter(model.config)
@@ -272,8 +287,12 @@ class Layer3AdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "never silently truncated"):
             model._encode_prompts([span()])
 
-    def test_legacy_ten_label_encoder_artifact_is_rejected(self):
-        legacy = (*DIAGNOSIS_LABELS[:2], "implicit_subject_drift", *DIAGNOSIS_LABELS[2:])
+    def test_legacy_nine_label_encoder_artifact_is_rejected(self):
+        legacy = (
+            "circumstance_error", "entity_substitution", "incorrect_reference",
+            "numerical_distortion", "predicate_error", "sino_vietnamese_term_confusion",
+            "unsupported_addition", "unsupported_reference", "other",
+        )
         adapter = tiny_encoder()
         legacy_model = BertForSequenceClassification(BertConfig(
             vocab_size=len(adapter.tokenizer), hidden_size=16, intermediate_size=32,
@@ -301,7 +320,7 @@ class Layer3AdapterTests(unittest.TestCase):
         self.assertEqual(json.loads(model.processor.tokenizer.decode(supervised, skip_special_tokens=True)),
                          {"diagnosis": x.label})
         one = model._prepare_validation_dataset([x])[0]
-        two = model._prepare_validation_dataset([replace(x, label="other")])[0]
+        two = model._prepare_validation_dataset([replace(x, label="predicate_error")])[0]
         self.assertEqual(one["generation_input_ids"], two["generation_input_ids"])
         self.assertNotEqual(one["labels"], two["labels"])
         self.assertEqual(one["labels"][:len(one["generation_input_ids"])],

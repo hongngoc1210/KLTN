@@ -30,7 +30,7 @@ def parse_diagnosis(output: str, example_id: str) -> DiagnosisPrediction:
         label = payload["diagnosis"]
         if isinstance(label, str) and label.strip() in DIAGNOSIS_LABELS:
             return DiagnosisPrediction(example_id, label.strip(), raw_output=output)
-    # Invalid JSON/labels remain wrong, never coerced to the valid class 'other'.
+    # Invalid JSON/labels remain wrong; there is no fallback diagnosis class.
     return DiagnosisPrediction(example_id, None, raw_output=output, parse_error=True)
 
 

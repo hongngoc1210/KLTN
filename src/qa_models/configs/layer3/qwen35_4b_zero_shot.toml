@@ -1,7 +1,7 @@
 [data]
-train_path = "qa_models/data/train.json"
-validation_path = "qa_models/data/dev.json"
-test_path = "qa_models/data/test.json"
+train_path = "fixed_data/data/train.json"
+validation_path = "fixed_data/data/dev.json"
+test_path = "fixed_data/data/test.json"
 id_field = "qa_id"
 context_field = "content"
 question_field = "question"
@@ -39,7 +39,7 @@ train_batch_size = 1
 eval_batch_size = 1
 gradient_accumulation_steps = 1
 max_length = 2048
-output_dir = "qa_models/outputs/layer3/qwen35_4b_zero_shot"
+output_dir = "qa_models/outputs/layer3/six_class/qwen35_4b_zero_shot"
 
 [training.params]
 

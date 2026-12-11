@@ -127,7 +127,7 @@ class EncoderImbalanceTests(unittest.TestCase):
             adapter = configure(tiny_encoder(), temporary, sampling_strategy="inverse_sqrt")
             train = adapter._prepare_dataset(examples())
             # Eval has a different distribution: it must not influence train weights.
-            dev = adapter._prepare_dataset([replace(span(), label="other")])
+            dev = adapter._prepare_dataset([replace(span(), label="unsupported_reference")])
             before = train.to_dict(), dev.to_dict()
             trainer = adapter._create_trainer(train, dev)
             self.assertIsNone(trainer.compute_loss_func)
@@ -135,7 +135,7 @@ class EncoderImbalanceTests(unittest.TestCase):
             self.assertIsInstance(sampler, EpochWeightedSampler)
             self.assertEqual(len(sampler), len(train))
             self.assertAlmostEqual(float(sampler.weights[4] / sampler.weights[0]), 2)
-            self.assertEqual(adapter._imbalance_metadata["train_counts"]["other"], 0)
+            self.assertEqual(adapter._imbalance_metadata["train_counts"]["unsupported_reference"], 0)
             self.assertEqual(len(trainer.get_eval_dataloader().dataset), len(dev))
             loader = trainer.get_train_dataloader()
             loader.set_epoch(3)
@@ -206,7 +206,7 @@ class EncoderImbalanceTests(unittest.TestCase):
             with self.subTest(setting=setting), TemporaryDirectory() as temporary:
                 adapter = configure(tiny_encoder(), temporary, **{setting: "inverse_sqrt"})
                 train = examples()
-                dev = [replace(span(), label="other")]
+                dev = [replace(span(), label="unsupported_reference")]
                 adapter.fit(train, dev)
                 self.assertEqual(adapter.trainer.state.global_step, 2)  # partial accumulation window
                 predictions = adapter.predict(dev)
@@ -214,7 +214,7 @@ class EncoderImbalanceTests(unittest.TestCase):
                 adapter.save(path)
                 metadata = json.loads((path / "adapter_metadata.json").read_text())
                 self.assertEqual(metadata["imbalance"][setting], "inverse_sqrt")
-                self.assertEqual(metadata["imbalance"]["train_counts"]["other"], 0)
+                self.assertEqual(metadata["imbalance"]["train_counts"]["unsupported_reference"], 0)
                 restored = EncoderLayer3Adapter(adapter.config)
                 restored.load(path)
                 self.assertEqual(restored.predict(dev)[0].label, predictions[0].label)

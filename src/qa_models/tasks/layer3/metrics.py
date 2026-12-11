@@ -1,4 +1,4 @@
-"""Nine-class span diagnosis metrics, retaining all malformed predictions."""
+"""Six-class span diagnosis metrics, retaining all malformed predictions."""
 
 from __future__ import annotations
 
