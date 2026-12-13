@@ -9,7 +9,7 @@ from qa_models.tasks.layer3.labels import DIAGNOSIS_LABELS
 from qa_models.tasks.layer3.records import DiagnosisExample
 
 
-PROMPT_VERSION = "layer3-gold-span-diagnosis-baseline-v5-six-class"
+PROMPT_VERSION = "layer3-gold-span-diagnosis-baseline-v6-five-class"
 LABELS = DIAGNOSIS_LABELS
 
 SYSTEM_PROMPT = """Bạn là chuyên gia phân loại lỗi hallucination trong câu trả lời tiếng Việt.
@@ -24,9 +24,8 @@ BƯỚC 1: Span có bị CONTEXT bác bỏ hay không?
 - MÂU THUẪN: CONTEXT có thông tin tương ứng nhưng khác với span.
 - KHÔNG CÓ CĂN CỨ: CONTEXT không đủ thông tin để xác minh span.
 
-BƯỚC 2A: Nếu KHÔNG CÓ CĂN CỨ, chọn một nhãn
-1. unsupported_reference: viện dẫn hoặc quy thông tin cho nguồn, văn bản, điều khoản mà CONTEXT không đủ căn cứ xác minh việc viện dẫn đó.
-2. unsupported_addition: thông tin khác không có căn cứ, gồm thêm chi tiết, thu hẹp phạm vi, suy diễn.
+BƯỚC 2A: Nếu KHÔNG CÓ CĂN CỨ, chọn nhãn
+1. unsupported_addition: thông tin không có căn cứ, gồm thêm chi tiết, thu hẹp phạm vi, suy diễn, hoặc viện dẫn/quy thông tin cho nguồn, văn bản, điều khoản mà CONTEXT không đủ căn cứ xác minh.
 
 BƯỚC 2B: Nếu MÂU THUẪN, xem phần khác biệt nhỏ nhất giữa span và CONTEXT, rồi chọn nhãn ĐẦU TIÊN phù hợp theo thứ tự:
 1. numerical_distortion: sai số lượng, giá trị, tỷ lệ, đơn vị, so sánh định lượng. Không gồm thời điểm, thời hạn hoặc thời lượng.

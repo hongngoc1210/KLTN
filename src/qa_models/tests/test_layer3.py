@@ -117,20 +117,22 @@ class Layer3DataAndMetricTests(unittest.TestCase):
                     {"span": "Huế", "diagnosis": "implicit_subject_drift"},
                     {"span": "Huế", "diagnosis": "incorrect_reference"},
                     {"span": "Huế", "diagnosis": "sino_vietnamese_term_confusion"},
+                    {"span": "Huế", "diagnosis": "unsupported_reference"},
                     {"span": "Huế", "diagnosis": "other"},
                     {"span": "missing", "diagnosis": "predicate_error"},
                     {"span": "Huế", "diagnosis": "predicate_error", "span_offset": [1, 3]}):
             with self.subTest(row=row), self.assertRaises(ValueError):
                 diagnosis_examples([replace(source(), metadata={"span_label": [row]})])
 
-    def test_fixed_six_class_macro_includes_absent_classes(self):
+    def test_fixed_five_class_macro_includes_absent_classes(self):
         x = span()
         metrics = diagnosis_metrics([x], [DiagnosisPrediction(x.example_id, x.label)])
         self.assertEqual(metrics["accuracy"], 1.0)
         self.assertEqual(metrics["macro_f1"], 1 / len(DIAGNOSIS_LABELS))
         self.assertEqual(metrics["macro_f1_present_classes"], 1.0)
-        self.assertEqual(metrics["per_class"]["unsupported_reference"]["support"], 0)
-        self.assertEqual(metrics["num_classes"], 6)
+        self.assertEqual(metrics["per_class"]["unsupported_addition"]["support"], 0)
+        self.assertEqual(metrics["num_classes"], 5)
+        self.assertNotIn("unsupported_reference", metrics["per_class"])
         for legacy in ("implicit_subject_drift", "incorrect_reference",
                        "sino_vietnamese_term_confusion", "other"):
             self.assertNotIn(legacy, metrics["per_class"])
@@ -142,8 +144,8 @@ class Layer3DataAndMetricTests(unittest.TestCase):
         self.assertEqual(diagnosis_metrics(examples, predictions)["macro_f1"], 1.0)
         predictions[0] = replace(predictions[0], parse_error=True)
         metrics = diagnosis_metrics(examples, predictions)
-        self.assertAlmostEqual(metrics["macro_f1"], 5 / 6)
-        self.assertAlmostEqual(metrics["accuracy"], 5 / 6)
+        self.assertAlmostEqual(metrics["macro_f1"], 4 / 5)
+        self.assertAlmostEqual(metrics["accuracy"], 4 / 5)
         self.assertEqual(metrics["parse_error_count"], 1)
         with self.assertRaises(ValueError):
             diagnosis_metrics(examples, predictions[::-1])
@@ -152,6 +154,7 @@ class Layer3DataAndMetricTests(unittest.TestCase):
         for text in ('{"diagnosis":"invented"}', 'other', '{}', '{"diagnosis":null}',
                      '{"diagnosis":"implicit_subject_drift"}', '{"diagnosis":"other"}',
                      '{"diagnosis":"incorrect_reference"}',
+                     '{"diagnosis":"unsupported_reference"}',
                      '{"diagnosis":"sino_vietnamese_term_confusion"}'):
             prediction = parse_diagnosis(text, "x")
             self.assertTrue(prediction.parse_error)
@@ -163,8 +166,8 @@ class Layer3DataAndMetricTests(unittest.TestCase):
 
     def test_baseline_prompt_uses_only_canonical_diagnosis_labels(self):
         self.assertIs(LABELS, DIAGNOSIS_LABELS)
-        self.assertEqual(PROMPT_VERSION, "layer3-gold-span-diagnosis-baseline-v5-six-class")
-        self.assertEqual(len(DIAGNOSIS_LABELS), 6)
+        self.assertEqual(PROMPT_VERSION, "layer3-gold-span-diagnosis-baseline-v6-five-class")
+        self.assertEqual(len(DIAGNOSIS_LABELS), 5)
         for legacy in ("implicit_subject_drift", "incorrect_reference",
                        "sino_vietnamese_term_confusion", "other"):
             self.assertNotIn(legacy, SYSTEM_PROMPT)
@@ -197,7 +200,7 @@ class Layer3DataAndMetricTests(unittest.TestCase):
         self.assertEqual([x.label for x in selected], list(DIAGNOSIS_LABELS))
         self.assertEqual(selected, GenerativeLayer3Adapter.select_demonstrations(
             train[::-1], shots_per_label=1, seed=42))
-        self.assertEqual(len(build_messages(span(), selected)), 14)
+        self.assertEqual(len(build_messages(span(), selected)), 12)
         with self.assertRaisesRegex(ValueError, "source QA"):
             build_messages(train[0], selected)
         with self.assertRaisesRegex(ValueError, "Not enough TRAIN"):
@@ -205,25 +208,25 @@ class Layer3DataAndMetricTests(unittest.TestCase):
 
 
 class Layer3AdapterTests(unittest.TestCase):
-    def test_all_configs_use_final_data_and_separate_six_class_outputs(self):
+    def test_all_configs_use_qa_final_data_and_separate_five_class_outputs(self):
         paths = sorted((ROOT / "configs/layer3").glob("*.toml"))
-        self.assertEqual(len(paths), 9)
+        self.assertEqual(len(paths), 10)
         outputs = set()
         for path in paths:
             cfg = load_config(path)
             cls = load_adapter_class(cfg.model.adapter)
             self.assertEqual(cfg.model.params["task"], "layer3")
-            self.assertIn("/layer3/six_class/", str(cfg.training.output_dir))
-            self.assertIn("/fixed_data/data/", str(cfg.data.train_path))
-            self.assertIn("/fixed_data/data/", str(cfg.data.validation_path))
-            self.assertIn("/fixed_data/data/", str(cfg.data.test_path))
+            self.assertIn("/layer3/five_class/", str(cfg.training.output_dir))
+            self.assertIn("/qa_models/data/qa_final/", str(cfg.data.train_path))
+            self.assertIn("/qa_models/data/qa_final/", str(cfg.data.validation_path))
+            self.assertIn("/qa_models/data/qa_final/", str(cfg.data.test_path))
             outputs.add(cfg.training.output_dir)
             if cfg.training.enabled:
                 instance = cls(cfg)
                 args = instance._training_arguments(10) if cfg.model.method == "qlora" else instance._create_training_arguments()
                 self.assertEqual(args.metric_for_best_model, "macro_f1")
                 self.assertTrue(args.greater_is_better)
-        self.assertEqual(len(outputs), 9)
+        self.assertEqual(len(outputs), 10)
         self.assertTrue(issubclass(PhoBERTLayer3Adapter, EncoderLayer3Adapter))
 
     def test_span_markers_survive_long_answer_and_context(self):
@@ -268,7 +271,7 @@ class Layer3AdapterTests(unittest.TestCase):
                 model.fit([x], [x])
                 predictions = model.predict([x])
                 self.assertIn(predictions[0].label, DIAGNOSIS_LABELS)
-                self.assertEqual(len(predictions[0].scores), 6)
+                self.assertEqual(len(predictions[0].scores), 5)
                 path = Path(temporary) / "artifacts"
                 model.save(path)
                 restored = EncoderLayer3Adapter(model.config)

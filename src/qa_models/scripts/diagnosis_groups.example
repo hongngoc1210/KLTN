@@ -6,7 +6,6 @@
     "predicate_error"
   ],
   "unsupported": [
-    "unsupported_addition",
-    "unsupported_reference"
+    "unsupported_addition"
   ]
 }

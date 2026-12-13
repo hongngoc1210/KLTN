@@ -100,10 +100,15 @@ Quy ước file đề xuất cho danh sách model:
 | `phobert_base_v2` | `vinai/phobert-base-v2` | encoder / fine-tune |
 | `xlmr_base` | `FacebookAI/xlm-roberta-base` | encoder / fine-tune |
 | `xlmr_large` | `FacebookAI/xlm-roberta-large` | encoder / fine-tune |
+| `viclsr` | `huynhtin/ViCLSR` | XLM-R-large + contrastive projection / fine-tune |
 | `mdeberta_v3_base` | `microsoft/mdeberta-v3-base` | encoder / fine-tune |
 | `mmbert_base` | `jhu-clsp/mmBERT-base` | encoder / fine-tune |
 | `qwen35_4b` | `Qwen/Qwen3.5-4B` | generative / zero/few-shot, SFT/QLoRA |
 | `gemma_4_e4b_it` | `google/gemma-4-E4B-it` | generative / zero/few-shot |
+
+ViCLSR dùng checkpoint PyTorch gốc và giữ `mlp.dense` đã học contrastive thay
+vì bỏ projection như `AutoModelFor*` mặc định. Model có giấy phép
+CC BY-NC-SA 4.0 (không dùng thương mại); xem model card `huynhtin/ViCLSR`.
 
 Với Qwen, hai phương pháp được tách hoàn toàn: zero-shot dùng
 `models/qwen35_4b.py` + `qwen35_4b_zero_shot.toml`, còn SFT bằng QLoRA dùng
@@ -128,6 +133,11 @@ python qa_models/main.py \
 # XLM-R-large tầng 1; config mặc định dùng fp16 và gradient checkpointing.
 python qa_models/main.py \
   --config-file qa_models/configs/layer1/xlmr_large.toml \
+  --stage all
+
+# ViCLSR giữ projection contrastive của checkpoint gốc.
+python qa_models/main.py \
+  --config-file qa_models/configs/layer1/viclsr.toml \
   --stage all
 
 # mDeBERTa-v3-base và mmBERT-base: fine-tune bốn lớp.
@@ -170,7 +180,7 @@ python qa_models/main.py \
   --config-file qa_models/configs/layer2/xlmr_base.toml \
   --stage all
 
-# Thay xlmr_base bằng xlmr_large hoặc mmbert_base.
+# Thay xlmr_base bằng xlmr_large, viclsr hoặc mmbert_base.
 # ViT5 fine-tune sinh JSON.
 python qa_models/main.py \
   --config-file qa_models/configs/layer2/vit5_base.toml \

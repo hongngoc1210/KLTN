@@ -58,6 +58,7 @@ class Layer2ConfigTests(unittest.TestCase):
         expected = {
             "xlmr_base.toml",
             "xlmr_large.toml",
+            "viclsr.toml",
             "mmbert_base.toml",
             "vit5_base.toml",
             "qwen35_4b_zero_shot.toml",
