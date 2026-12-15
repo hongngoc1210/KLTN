@@ -38,7 +38,7 @@ from qa_models.utils.io import write_json
 
 LOGGER = logging.getLogger("qa_models.layer2.vit5")
 JSON_TOKENIZER_POLICY = "vit5-layer2-json-sentinel-codec"
-VIT5_TRAINING_POLICY = "sentinel_json_source_only_and_mean_loss"
+VIT5_TRAINING_POLICY = "sentinel_json_source_only_mean_loss_and_unk_targets"
 JSON_SENTINELS = {"{": "<extra_id_0>", "}": "<extra_id_1>", "\\": "<extra_id_2>"}
 
 
@@ -284,11 +284,27 @@ class ViT5Layer2Adapter(BaseModelAdapter):
                         f"{example.example_id}: ViT5 JSON target has {len(ids)} tokens, "
                         f"exceeding max_target_length={limit}; increase the limit."
                     )
+                valid_json = True
                 try:
                     matches = json.loads(nfc(restored)) == json.loads(nfc(target))
                 except ValueError:
+                    valid_json = False
                     matches = False
-                if not matches:
+                unknown = self.tokenizer.unk_token_id
+                unknown_count = (
+                    sum(int(index) == unknown for index in ids)
+                    if unknown is not None
+                    else 0
+                )
+                if not matches and valid_json and unknown_count:
+                    LOGGER.warning(
+                        "%s: ViT5 target contains %d unsupported token(s); "
+                        "training them as %s",
+                        example.example_id,
+                        unknown_count,
+                        self.tokenizer.unk_token or "<unk>",
+                    )
+                elif not matches:
                     raise ValueError(
                         f"{example.example_id}: ViT5 target does not survive tokenizer "
                         "encode/decode unchanged. Check unsupported characters or "
@@ -386,10 +402,15 @@ class ViT5Layer2Adapter(BaseModelAdapter):
             return self.tokenizer.batch_decode(
                 safe_ids, skip_special_tokens=True, clean_up_tokenization_spaces=False
             )
-        syntax_ids = {
+        preserved_special_ids = {
             self.tokenizer.convert_tokens_to_ids(token) for token in self._json_sentinels.values()
         }
-        removable = set(self.tokenizer.all_special_ids) - syntax_ids
+        # Unsupported characters in otherwise valid JSON string values are
+        # deliberately supervised and decoded as the visible <unk> token.
+        # Structural special tokens such as padding and EOS are still removed.
+        if self.tokenizer.unk_token_id is not None:
+            preserved_special_ids.add(self.tokenizer.unk_token_id)
+        removable = set(self.tokenizer.all_special_ids) - preserved_special_ids
         safe_ids = []
         for row in token_ids:
             values = [int(index) for index in row]

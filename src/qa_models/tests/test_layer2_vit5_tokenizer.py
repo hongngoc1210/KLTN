@@ -174,16 +174,23 @@ class ViT5JSONTokenizerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not survive tokenizer"):
             model._dataset([sample()], with_labels=True)
 
-    def test_target_preflight_rejects_lossy_unseen_character(self):
+    def test_target_preflight_trains_lossy_unseen_character_as_unk(self):
         model = adapter()
         model._configure_json_tokenizer()
         model._add_training_characters([replace(sample(), answer="Huế")])
-        # Ω did not appear in training inputs and must not silently vanish.
+        # Ω did not appear in training inputs, so retain a visible/supervised
+        # UNK instead of silently dropping it or aborting the entire run.
         x = replace(sample(), answer="Ω", metadata={"span_label": [
             {"span": "Ω", "evidence": None},
         ]})
-        with self.assertRaisesRegex(ValueError, "does not survive tokenizer"):
-            model._dataset([x], with_labels=True)
+        with self.assertLogs("qa_models.layer2.vit5", level="WARNING") as captured:
+            dataset = model._dataset([x], with_labels=True)
+        self.assertIn(model.tokenizer.unk_token_id, dataset[0]["labels"])
+        restored = model._decode_token_ids([dataset[0]["labels"]])[0]
+        self.assertEqual(json.loads(restored), {
+            "spans": [{"span": "<unk>", "evidence": None}],
+        })
+        self.assertIn("training them as <unk>", captured.output[0])
 
     def test_target_preflight_rejects_truncation(self):
         model = adapter()
