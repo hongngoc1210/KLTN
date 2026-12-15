@@ -10,6 +10,7 @@ from qa_models.src.data import load_examples
 from qa_models.tasks.layer3.labels import DIAGNOSIS_LABELS
 from qa_models.tasks.layer3.metrics import diagnosis_metrics
 from qa_models.tasks.layer3.records import diagnosis_examples
+from qa_models.utils.checkpoints import keep_best_artifact_and_last_checkpoint
 from qa_models.utils.io import write_json
 
 
@@ -35,6 +36,11 @@ def run_layer3_experiment(config, stage: str) -> dict:
                         len(train), len(validation), len(DIAGNOSIS_LABELS))
             adapter.fit(train, validation)
         adapter.save(output_dir / "artifacts")
+        keep_best_artifact_and_last_checkpoint(
+            config,
+            output_dir / "artifacts",
+            trainer=getattr(adapter, "trainer", None),
+        )
 
     result = {"model": config.model.name, "stage": stage}
     if stage in {"evaluate", "all"}:

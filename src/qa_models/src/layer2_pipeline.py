@@ -13,6 +13,7 @@ from qa_models.tasks.layer2.metrics import layer2_metrics
 from qa_models.tasks.layer2.records import (
     Layer2Prediction, target_from_example, validate_layer2_examples,
 )
+from qa_models.utils.checkpoints import keep_best_artifact_and_last_checkpoint
 from qa_models.utils.io import write_json
 
 
@@ -54,6 +55,11 @@ def run_layer2_experiment(config: ExperimentConfig, stage: str) -> dict[str, Any
         validate_layer2_examples(validation)
         adapter.fit(train, validation)
         adapter.save(output_dir / "artifacts")
+        keep_best_artifact_and_last_checkpoint(
+            config,
+            output_dir / "artifacts",
+            trainer=getattr(adapter, "trainer", None),
+        )
 
     result: dict[str, Any] = {"model": config.model.name, "stage": stage}
     if stage in {"evaluate", "all"}:

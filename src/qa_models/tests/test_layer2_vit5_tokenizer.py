@@ -32,6 +32,7 @@ from qa_models.tasks.layer2.vit5_adapter import (
     VIT5_TRAINING_POLICY,
     ViT5Layer2Adapter,
 )
+from qa_models.utils.checkpoints import keep_best_artifact_and_last_checkpoint
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -248,7 +249,9 @@ class ViT5JSONTokenizerTests(unittest.TestCase):
 
     def test_demo_can_keep_last_model_without_changing_selection_metric(self):
         model = adapter()
-        self.assertTrue(model._args(inference=False).load_best_model_at_end)
+        default_arguments = model._args(inference=False)
+        self.assertTrue(default_arguments.load_best_model_at_end)
+        self.assertEqual(default_arguments.save_total_limit, 2)
         model.config = replace(model.config, training=replace(
             model.config.training, params={**model.config.training.params,
                                           "load_best_model_at_end": False,
@@ -257,6 +260,57 @@ class ViT5JSONTokenizerTests(unittest.TestCase):
         arguments = model._args(inference=False)
         self.assertFalse(arguments.load_best_model_at_end)
         self.assertEqual(arguments.metric_for_best_model, "macro_f1")
+
+    def test_best_artifact_replaces_old_best_checkpoint_but_keeps_last_resume(self):
+        model = adapter()
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            model.config = replace(model.config, training=replace(
+                model.config.training,
+                output_dir=root,
+                params={
+                    **model.config.training.params,
+                    "keep_best_and_last_only": True,
+                    "load_best_model_at_end": True,
+                },
+            ))
+            checkpoints = root / "checkpoints"
+            for step in (4, 6, 10):
+                checkpoint = checkpoints / f"checkpoint-{step}"
+                checkpoint.mkdir(parents=True)
+                (checkpoint / "model.safetensors").write_text(str(step))
+            state_path = checkpoints / "checkpoint-10" / "trainer_state.json"
+            state_path.write_text(json.dumps({
+                "best_model_checkpoint": str(checkpoints / "checkpoint-6"),
+                "best_global_step": 6,
+            }))
+            artifact_dir = root / "artifacts"
+            artifact_dir.mkdir()
+
+            keep_best_artifact_and_last_checkpoint(
+                model.config, artifact_dir, trainer=model.trainer,
+            )
+
+            self.assertEqual(
+                sorted(path.name for path in checkpoints.iterdir()),
+                ["checkpoint-10"],
+            )
+            state = json.loads(state_path.read_text())
+            self.assertEqual(state["best_model_checkpoint"], str(artifact_dir.resolve()))
+            self.assertEqual(state["best_global_step"], 6)
+
+    def test_all_trainable_layer1_to_layer3_configs_keep_best_and_last(self):
+        for layer in ("layer1", "layer2", "layer3"):
+            for path in sorted((ROOT / "configs" / layer).glob("*.toml")):
+                config = load_config(path)
+                if not config.training.enabled:
+                    continue
+                with self.subTest(layer=layer, config=path.name):
+                    params = config.training.params
+                    self.assertEqual(params.get("save_total_limit"), 2)
+                    self.assertIs(params.get("load_best_model_at_end"), True)
+                    self.assertIs(params.get("keep_best_and_last_only"), True)
+                    self.assertEqual(params.get("resume_from_checkpoint"), "auto")
 
     def test_unlabelled_collation_omits_labels_but_keeps_training_labels(self):
         model = adapter()

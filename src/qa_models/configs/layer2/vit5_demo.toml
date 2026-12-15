@@ -32,17 +32,19 @@ train_batch_size = 2
 eval_batch_size = 2
 gradient_accumulation_steps = 1
 max_length = 512
-# Fresh namespace: full-dev extraction F1; old checkpoint history is separate.
-output_dir = "qa_models/outputs/layer2/vit5_base_extraction_f1"
+# Keep demo checkpoints isolated from the full-data ViT5 experiment.
+output_dir = "qa_models/outputs/layer2/vit5_demo_extraction_f1"
 
 [training.params]
 weight_decay = 0.01
 warmup_steps = 0
 logging_steps = 1
-save_total_limit = 3
+save_total_limit = 2
+load_best_model_at_end = true
+keep_best_and_last_only = true
 early_stopping_patience = 2
 early_stopping_threshold = 0.0001
-resume_from_checkpoint = false
+resume_from_checkpoint = "auto"
 fp16 = false
 bf16 = false
 

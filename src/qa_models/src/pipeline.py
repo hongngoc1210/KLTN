@@ -14,6 +14,7 @@ from qa_models.src.data import load_examples
 from qa_models.src.labels import normalize_label
 from qa_models.src.metrics import classification_metrics
 from qa_models.src.records import Example, Prediction
+from qa_models.utils.checkpoints import keep_best_artifact_and_last_checkpoint
 from qa_models.utils.io import write_json
 
 
@@ -217,6 +218,11 @@ def run_experiment(
         adapter.fit(train_examples, validation_examples)
         LOGGER.info("Saving trained artifacts to %s", output_dir / "artifacts")
         adapter.save(output_dir / "artifacts")
+        keep_best_artifact_and_last_checkpoint(
+            config,
+            output_dir / "artifacts",
+            trainer=getattr(adapter, "trainer", None),
+        )
 
     result: dict[str, Any] = {"model": config.model.name, "stage": stage}
     if stage in {"evaluate", "all"}:
