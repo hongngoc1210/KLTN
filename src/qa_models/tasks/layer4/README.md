@@ -8,7 +8,7 @@ Tầng riêng sau Layer 3 Diagnosis, không gộp nhãn action vào diagnosis v�
 | 0 | `replace_span` | Thay đoạn sai bằng thông tin được context hỗ trợ |
 | 1 | `delete_span` | Xóa chi tiết không có căn cứ, giữ phần còn lại có căn cứ |
 | 2 | `delete_claim` | Xóa toàn bộ claim không có căn cứ |
-| 3 | `rewrite_claim` | Viết lại cấu trúc/nhiều vị trí, không đủ bằng thay một cụm |
+| 3 | `rewrite_claim` | Viết lại cấu trúc/nhiều vị trí khi claim mâu thuẫn hoặc không có căn cứ; sửa/xóa một cụm là không đủ |
 
 ## Phạm vi
 

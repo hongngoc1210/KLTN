@@ -30,9 +30,9 @@ enabled = true
 seed = 42
 epochs = 10
 learning_rate = 0.00002
-train_batch_size = 8
+train_batch_size = 16
 eval_batch_size = 16
-gradient_accumulation_steps = 2
+gradient_accumulation_steps = 4
 max_length = 512
 # Fresh namespace: full-dev extraction F1; old checkpoint history is separate.
 output_dir = "qa_models/outputs/layer2/xlmr_base_extraction_f1"

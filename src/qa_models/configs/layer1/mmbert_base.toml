@@ -27,8 +27,8 @@ enabled = true
 seed = 42
 epochs = 10
 learning_rate = 0.00002
-train_batch_size = 8
-eval_batch_size = 16
+train_batch_size = 32
+eval_batch_size = 32
 gradient_accumulation_steps = 2
 max_length = 256
 output_dir = "qa_models/outputs/layer1/mmbert_base"
@@ -49,5 +49,5 @@ bf16 = false
 
 [evaluation]
 split = "test"
-batch_size = 16
+batch_size = 32
 save_predictions = true

@@ -42,6 +42,10 @@ class ViCLSRProjectionHead(nn.Module):
 class ViCLSRForSequenceClassification(XLMRobertaPreTrainedModel):
     """Sequence classifier on the pretrained ViCLSR projected CLS vector."""
 
+    # Forward computes an already-averaged loss and does not consume
+    # num_items_in_batch; keep HF Trainer gradient-accumulation scaling intact.
+    accepts_loss_kwargs = False
+
     def __init__(self, config) -> None:
         super().__init__(config)
         self.num_labels = config.num_labels
@@ -66,6 +70,7 @@ class ViCLSRForSequenceClassification(XLMRobertaPreTrainedModel):
         labels=None,
         **kwargs,
     ) -> SequenceClassifierOutput:
+        kwargs.pop("num_items_in_batch", None)
         outputs = self.roberta(
             input_ids,
             attention_mask=attention_mask,
@@ -106,6 +111,8 @@ class ViCLSRForSequenceClassification(XLMRobertaPreTrainedModel):
 class ViCLSRForTokenClassification(XLMRobertaPreTrainedModel):
     """BIO classifier that applies the learned projection token-wise."""
 
+    accepts_loss_kwargs = False
+
     def __init__(self, config) -> None:
         super().__init__(config)
         self.num_labels = config.num_labels
@@ -130,6 +137,7 @@ class ViCLSRForTokenClassification(XLMRobertaPreTrainedModel):
         labels=None,
         **kwargs,
     ) -> TokenClassifierOutput:
+        kwargs.pop("num_items_in_batch", None)
         outputs = self.roberta(
             input_ids,
             attention_mask=attention_mask,
@@ -172,6 +180,13 @@ class _ViCLSRAdapterMixin:
         if require_fast and not getattr(tokenizer, "is_fast", False):
             raise RuntimeError("Layer-2 BIO alignment requires a fast tokenizer")
         return tokenizer
+
+    def _create_trainer(self, train_dataset=None, eval_dataset=None):
+        trainer = super()._create_trainer(train_dataset, eval_dataset)
+        # ViCLSR task heads compute mean-reduced CE loss and ignore
+        # num_items_in_batch, so Trainer must apply GA division itself.
+        trainer.model_accepts_loss_kwargs = False
+        return trainer
 
 
 class ViCLSRLayer1Adapter(_ViCLSRAdapterMixin, EncoderLayer1Adapter):

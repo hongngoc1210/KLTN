@@ -254,7 +254,7 @@ class Qwen35QLoRAAdapter(MultimodalZeroShotLayer1Adapter):
             save_strategy="epoch",
             logging_strategy="steps",
             logging_steps=int(params.get("logging_steps", 10)),
-            load_best_model_at_end=True,
+            load_best_model_at_end=bool(params.get("load_best_model_at_end", True)),
             metric_for_best_model=self._selection_metric_name(),
             greater_is_better=True,
             save_total_limit=int(params.get("save_total_limit", 2)),

@@ -1,4 +1,4 @@
-"""Shared checkpoint retention for trainable Layer 1-3 adapters."""
+"""Shared checkpoint retention for trainable Layer 1-4 adapters."""
 
 from __future__ import annotations
 

@@ -329,7 +329,11 @@ class ViT5Layer2Adapter(BaseModelAdapter):
             num_train_epochs=training.epochs,
             learning_rate=training.learning_rate,
             per_device_train_batch_size=training.train_batch_size,
-            per_device_eval_batch_size=training.eval_batch_size,
+            per_device_eval_batch_size=(
+                self.config.evaluation.batch_size
+                if inference
+                else training.eval_batch_size
+            ),
             gradient_accumulation_steps=training.gradient_accumulation_steps,
             weight_decay=float(params.get("weight_decay", 0.01)),
             warmup_steps=int(params.get("warmup_steps", 0)),

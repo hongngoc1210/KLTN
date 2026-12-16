@@ -9,7 +9,7 @@ answer_field = "answer"
 label_field = "label"
 
 [model]
-name = "vit5_base_layer2"
+name = "vit5_demo_layer2"
 checkpoint = "VietAI/vit5-base"
 adapter = "qa_models.models.vit5_base_layer2:ViT5BaseLayer2Adapter"
 family = "seq2seq"

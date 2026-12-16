@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import random
+from pathlib import Path
 from typing import Sequence
 
 from qa_models.prompts.layer1_few_shot import (
@@ -109,3 +110,16 @@ class MultimodalFewShotLayer1Adapter(MultimodalZeroShotLayer1Adapter):
         if self.demonstrations is None:
             raise RuntimeError("Few-shot demonstrations were not loaded")
         return build_few_shot_messages(example, self.demonstrations)
+
+    def save(self, output_dir: Path) -> None:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        write_json(
+            output_dir / "adapter_metadata.json",
+            {
+                "adapter": self.__class__.__name__,
+                "checkpoint": self.config.model.checkpoint,
+                "method": self.config.model.method,
+                "prompt_version": PROMPT_VERSION,
+                "labels": list(LABELS),
+            },
+        )

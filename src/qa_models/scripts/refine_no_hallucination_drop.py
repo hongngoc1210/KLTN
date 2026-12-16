@@ -147,6 +147,7 @@ def main() -> None:
         "dev": args.drop_dev,
         "test": args.drop_test,
     }
+    total_drop = sum(targets.values())
     candidates = load_rows(args.candidate_details)
     predictions = prediction_index(args.predictions)
     candidate_ids = {str(row["qa_id"]) for row in candidates}
@@ -191,9 +192,9 @@ def main() -> None:
         }
         for row in selected
     ]
-    write_json(args.output_dir / "dropped_no_hallucination_2000.json", selected)
+    write_json(args.output_dir / f"dropped_no_hallucination_{total_drop}.json", selected)
     write_json(
-        args.output_dir / "dropped_no_hallucination_test_2000.json",
+        args.output_dir / f"dropped_no_hallucination_test_{total_drop}.json",
         clean_selected,
     )
     write_json(
@@ -219,7 +220,7 @@ def main() -> None:
     report["total_additional_model_mistakes_retained"] = len(protected)
     write_json(args.output_dir / "drop_report.json", report)
 
-    csv_path = args.output_dir / "dropped_no_hallucination_2000.csv"
+    csv_path = args.output_dir / f"dropped_no_hallucination_{total_drop}.csv"
     with csv_path.open("w", encoding="utf-8-sig", newline="") as file:
         fields = [
             "qa_id", "split", "domain", "question_type",

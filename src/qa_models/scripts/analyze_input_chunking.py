@@ -11,6 +11,7 @@ import argparse
 import csv
 import json
 import math
+import os
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -105,9 +106,21 @@ def _token_analyzer(config):
         raise RuntimeError("--tokenize requires transformers") from error
 
     params = config.model.params
+    task = str(params.get("task", "layer1"))
+    if task != "layer1":
+        raise ValueError(
+            f"--tokenize currently supports Layer-1 configs only (got task={task!r})"
+        )
+    token_env = str(params.get("hf_token_env", "HF_TOKEN"))
+    hf_token = os.environ.get(token_env)
+    if bool(params.get("require_hf_token", False)) and not hf_token:
+        raise RuntimeError(
+            f"Required Hugging Face token environment variable {token_env!r} is not set"
+        )
     is_generative = config.model.family == "generative_llm"
     load_kwargs = {
         "trust_remote_code": bool(params.get("trust_remote_code", False)),
+        "token": hf_token,
     }
     if is_generative:
         processor = AutoProcessor.from_pretrained(config.model.checkpoint, **load_kwargs)

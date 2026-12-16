@@ -252,7 +252,11 @@ class EncoderLayer1Adapter(BaseModelAdapter):
 
             # Batch size cho training và evaluation
             per_device_train_batch_size=training.train_batch_size,
-            per_device_eval_batch_size=training.eval_batch_size,
+            per_device_eval_batch_size=(
+                self.config.evaluation.batch_size
+                if for_inference
+                else training.eval_batch_size
+            ),
 
             # Tích lũy gradient để tăng effective batch size
             gradient_accumulation_steps=(
@@ -278,7 +282,10 @@ class EncoderLayer1Adapter(BaseModelAdapter):
             logging_steps=int(params.get("logging_steps", 50)),
 
             # Tự động chọn checkpoint có Macro-F1 cao nhất
-            load_best_model_at_end=not for_inference,
+            load_best_model_at_end=(
+                not for_inference
+                and bool(params.get("load_best_model_at_end", True))
+            ),
             metric_for_best_model=(None if for_inference else "macro_f1"),
             greater_is_better=(None if for_inference else True),
 

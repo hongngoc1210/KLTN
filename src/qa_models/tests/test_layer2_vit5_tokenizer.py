@@ -299,8 +299,8 @@ class ViT5JSONTokenizerTests(unittest.TestCase):
             self.assertEqual(state["best_model_checkpoint"], str(artifact_dir.resolve()))
             self.assertEqual(state["best_global_step"], 6)
 
-    def test_all_trainable_layer1_to_layer3_configs_keep_best_and_last(self):
-        for layer in ("layer1", "layer2", "layer3"):
+    def test_all_trainable_layer1_to_layer4_configs_keep_best_and_last(self):
+        for layer in ("layer1", "layer2", "layer3", "layer4"):
             for path in sorted((ROOT / "configs" / layer).glob("*.toml")):
                 config = load_config(path)
                 if not config.training.enabled:
