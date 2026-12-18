@@ -114,8 +114,7 @@ class EncoderLayer3Adapter(EncoderLayer1Adapter):
         return dataset  # Span-aware tokenization already happened per example.
 
     def _create_trainer(self, train_dataset=None, eval_dataset=None):
-        # Diagnosis and repair actions share the trainer, not their label counts.
-        if train_dataset is None or self.task_name not in ("layer3", "layer4"):
+        if train_dataset is None or self.task_name != "layer3":
             return super()._create_trainer(train_dataset, eval_dataset)
         params = self.config.training.params
         loss_mode = str(params.get("class_weighting", "none"))

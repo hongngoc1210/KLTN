@@ -30,14 +30,12 @@ from typing import Any, Sequence
 
 from qa_models.src.labels import LABELS
 from qa_models.tasks.layer3.labels import DIAGNOSIS_LABELS
-from qa_models.tasks.layer4.labels import REPAIR_ACTIONS
 
 
-GOLD_FIELDS = ("gold_label", "gold_diagnosis", "gold_repair_action")
+GOLD_FIELDS = ("gold_label", "gold_diagnosis")
 TAXONOMIES = {
     "gold_label": LABELS,
     "gold_diagnosis": DIAGNOSIS_LABELS,
-    "gold_repair_action": REPAIR_ACTIONS,
 }
 INVALID = "__invalid_prediction__"
 

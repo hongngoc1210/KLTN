@@ -1,4 +1,4 @@
-"""Layer 4 predicts edit operations only; independent evaluation on gold spans."""
+"""Train and evaluate response-level Layer-4 hallucination repair."""
 
 from __future__ import annotations
 
@@ -7,71 +7,119 @@ from dataclasses import asdict
 
 from qa_models.src.config_loader import load_adapter_class
 from qa_models.src.data import load_examples
-from qa_models.tasks.layer4.metrics import repair_action_metrics
-from qa_models.tasks.layer4.records import repair_action_examples
+from qa_models.tasks.layer4.metrics import repair_metrics
+from qa_models.tasks.layer4.records import RepairPrediction, repair_examples
 from qa_models.utils.checkpoints import keep_best_artifact_and_last_checkpoint
 from qa_models.utils.io import write_json
 
-
 LOGGER = logging.getLogger("qa_models.layer4")
+
+
+def _input_mode(config) -> str:
+    return str(config.model.params.get("input_mode", "span_only"))
+
+
+def _validate_predictions(examples, predictions):
+    if len(examples) != len(predictions):
+        raise ValueError(f"Adapter returned {len(predictions)} predictions for {len(examples)} examples")
+    for example, prediction in zip(examples, predictions, strict=True):
+        if not isinstance(prediction, RepairPrediction):
+            raise TypeError("Layer-4 adapters must return RepairPrediction objects")
+        if prediction.example_id != example.example_id:
+            raise ValueError(f"Prediction id mismatch: expected {example.example_id!r}")
+    return predictions
 
 
 def run_layer4_experiment(config, stage: str) -> dict:
     if stage not in {"train", "evaluate", "all"}:
         raise ValueError("stage must be train, evaluate, or all")
-    if not config.training.enabled and config.model.method not in {"zero_shot", "few_shot"}:
-        raise ValueError("Disabled training is only valid for zero/few-shot Layer-4 configs")
+    if not config.training.enabled and config.model.method not in {
+        "zero_shot", "few_shot", "no_edit"
+    }:
+        raise ValueError("Disabled training is only valid for zero/few-shot or no-edit configs")
+    mode = _input_mode(config)
     adapter = load_adapter_class(config.model.adapter)(config)
     output_dir = config.training.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
-    LOGGER.info("Layer 4: gold-span repair-action classification; no corrected-answer generation")
+    LOGGER.info("Layer 4 response repair: input_mode=%s, output=repair actions + fixed answer", mode)
+
     if stage in {"train", "all"}:
         if config.training.enabled:
-            train = repair_action_examples(load_examples(config.data.train_path, config.data))
-            validation = repair_action_examples(load_examples(config.data.validation_path, config.data))
+            train = repair_examples(load_examples(config.data.train_path, config.data), input_mode=mode)
+            validation = repair_examples(load_examples(config.data.validation_path, config.data), input_mode=mode)
             if not train or not validation:
-                raise ValueError("Layer-4 training and validation require annotated action spans")
-            LOGGER.info("Layer-4 spans: train=%d, validation=%d; early-stop=dev macro_f1 (4 actions)",
-                        len(train), len(validation))
+                raise ValueError("Layer-4 training and validation splits must not be empty")
             adapter.fit(train, validation)
         adapter.save(output_dir / "artifacts")
         keep_best_artifact_and_last_checkpoint(
-            config,
-            output_dir / "artifacts",
-            trainer=getattr(adapter, "trainer", None),
+            config, output_dir / "artifacts", trainer=getattr(adapter, "trainer", None)
         )
 
-    result = {"model": config.model.name, "stage": stage}
+    result = {"model": config.model.name, "stage": stage, "input_mode": mode}
     if stage in {"evaluate", "all"}:
         paths = {"train": config.data.train_path, "dev": config.data.validation_path,
                  "validation": config.data.validation_path, "test": config.data.test_path}
         if config.evaluation.split not in paths:
             raise ValueError("evaluation.split must be train, validation/dev, or test")
-        source = load_examples(paths[config.evaluation.split], config.data)
-        examples = repair_action_examples(source)
-        if not examples:
-            raise ValueError("Selected split contains no annotated repair-action spans")
+        examples = repair_examples(
+            load_examples(paths[config.evaluation.split], config.data), input_mode=mode
+        )
         if stage == "evaluate":
             adapter.load(output_dir / "artifacts")
-        predictions = adapter.predict(examples)
-        metrics = repair_action_metrics(examples, predictions)
-        metrics.update(
-            task="repair_action", evaluation_mode="gold_span",
-            input_source="gold_span_question_answer_context",
-            uses_layer1_prediction=False, uses_layer2_prediction=False,
-            uses_layer3_prediction=False, uses_gold_diagnosis=False, uses_gold_evidence=False,
-            generates_repaired_answer=False, num_source_examples=len(source),
-            num_source_examples_with_spans=len({x.source_example_id for x in examples}),
+            if not config.training.enabled:
+                # Always persist prompt/demonstration/decoding metadata for zero/few-shot & no-edit runs.
+                adapter.save(output_dir / "artifacts")
+        predictions = _validate_predictions(examples, adapter.predict(examples))
+        metrics = repair_metrics(examples, predictions)
+        predicts_actions = config.model.method != "no_edit" and (
+            examples[0].requires_actions if examples else mode not in {"direct", "full_guided_no_action"}
         )
+        if not predicts_actions:
+            metrics.pop("action", None)
+        oracle_guided = mode != "direct"
+        if oracle_guided:
+            # Behavioral changed/unchanged detection is only valid when gold spans are not provided.
+            metrics.pop("changed_detection", None)
+        metrics.update({
+            "task": "hallucination_repair", "evaluation_mode": mode,
+            "generates_repaired_answer": True,
+            "generates_repair_actions": predicts_actions,
+            "uses_gold_evidence": mode in {"span_evidence", "full_guided", "full_guided_no_action"},
+            "uses_gold_diagnosis": mode in {"full_guided", "full_guided_no_action"},
+            "clean_subset_is_oracle_sanity_only": oracle_guided,
+        })
         write_json(output_dir / "metrics.json", metrics)
         if config.evaluation.save_predictions:
-            write_json(output_dir / "predictions.json", [{
-                **asdict(prediction), "repair_action": prediction.label,
-                "source_example_id": example.source_example_id,
-                "span_index": example.span_index, "span": example.span,
-                "span_offset": example.span_offset, "gold_repair_action": example.label,
-            } for example, prediction in zip(examples, predictions, strict=True)])
+            rows = []
+            for example, prediction in zip(examples, predictions, strict=True):
+                row = asdict(prediction)
+                row.update({
+                    # Layer 2 is response-level; Layer 3 calls this local index
+                    # ``span_index``. Layer 4 deliberately exposes the mapping
+                    # while keeping its model contract named ``span_id``.
+                    "source_example_id": example.source_example_id,
+                    "input_mode": example.input_mode,
+                    "input_errors": [
+                        error.input_dict(example.input_mode) for error in example.errors
+                    ],
+                    "span_mapping": [
+                        {
+                            "span_id": error.span_id,
+                            "span_index": error.span_id,
+                            "span_offset": list(error.span_offset),
+                        }
+                        for error in example.errors
+                    ],
+                    "answer": example.answer,
+                    "gold_repairs": [asdict(repair) for repair in example.gold_repairs],
+                    "gold_fixed_answer": example.fixed_answer,
+                    "is_error": example.is_error,
+                    **example.metadata,
+                })
+                rows.append(row)
+            write_json(output_dir / "predictions.json", rows)
         result["metrics"] = metrics
-        LOGGER.info("Layer-4 scores: accuracy=%.4f macro_f1=%.4f weighted_f1=%.4f parse_error=%.4f",
-                    metrics["accuracy"], metrics["macro_f1"], metrics["weighted_f1"], metrics["parse_error_rate"])
+        LOGGER.info("Layer-4: edit_F0.5=%.4f exact(error)=%.4f parse_error=%.4f",
+                    metrics["edit"]["f0_5"], metrics["correction_accuracy_error"],
+                    metrics["parse_error_rate"])
     return result

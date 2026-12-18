@@ -1,0 +1,39 @@
+[data]
+train_path = "qa_models/data/qa_final/train.json"
+validation_path = "qa_models/data/qa_final/dev.json"
+test_path = "qa_models/data/qa_final/test.json"
+id_field = "qa_id"
+context_field = "content"
+question_field = "question"
+answer_field = "answer"
+label_field = "label"
+
+[model]
+name = "no_edit_layer4_baseline"
+checkpoint = "none"
+adapter = "qa_models.tasks.layer4.no_edit_adapter:NoEditLayer4Adapter"
+family = "deterministic_baseline"
+method = "no_edit"
+
+[model.params]
+task = "layer4"
+input_mode = "span_only"
+
+[training]
+enabled = false
+seed = 42
+epochs = 0
+learning_rate = 0.0
+train_batch_size = 1
+eval_batch_size = 1
+gradient_accumulation_steps = 1
+max_length = 1
+output_dir = "qa_models/outputs/layer4/no_edit"
+
+[training.params]
+
+[evaluation]
+split = "test"
+batch_size = 32
+save_predictions = true
+

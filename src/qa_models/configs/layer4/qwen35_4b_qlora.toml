@@ -1,7 +1,7 @@
 [data]
-train_path = "qa_models/data/train.json"
-validation_path = "qa_models/data/dev.json"
-test_path = "qa_models/data/test.json"
+train_path = "qa_models/data/qa_final/train.json"
+validation_path = "qa_models/data/qa_final/dev.json"
+test_path = "qa_models/data/qa_final/test.json"
 id_field = "qa_id"
 context_field = "content"
 question_field = "question"
@@ -9,7 +9,7 @@ answer_field = "answer"
 label_field = "label"
 
 [model]
-name = "qwen35_4b_qlora_layer4_repair_action"
+name = "qwen35_4b_qlora_layer4_repair"
 checkpoint = "Qwen/Qwen3.5-4B"
 adapter = "qa_models.models.qwen35_4b_qlora_layer4:Qwen35QLoRALayer4Adapter"
 family = "generative_llm"
@@ -17,6 +17,7 @@ method = "qlora"
 
 [model.params]
 task = "layer4"
+input_mode = "span_only"
 trust_remote_code = false
 hf_token_env = "HF_TOKEN"
 require_hf_token = false
@@ -26,8 +27,8 @@ load_in_4bit = true
 bnb_4bit_quant_type = "nf4"
 bnb_4bit_use_double_quant = true
 bnb_4bit_compute_dtype = "float16"
-max_input_length = 1984
-max_new_tokens = 64
+max_input_length = 2560
+max_new_tokens = 512
 enable_thinking = false
 
 [training]
@@ -38,7 +39,7 @@ learning_rate = 0.0002
 train_batch_size = 1
 eval_batch_size = 1
 gradient_accumulation_steps = 16
-max_length = 2048
+max_length = 3072
 output_dir = "qa_models/outputs/layer4/qwen35_4b_qlora"
 
 [training.params]
@@ -50,6 +51,7 @@ load_best_model_at_end = true
 keep_best_and_last_only = true
 early_stopping_patience = 2
 early_stopping_threshold = 0.0001
+min_epochs = 3
 resume_from_checkpoint = "auto"
 gradient_checkpointing = true
 fp16 = true

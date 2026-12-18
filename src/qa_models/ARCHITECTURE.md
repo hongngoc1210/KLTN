@@ -1,8 +1,8 @@
 # Kiến trúc hệ thống bốn tầng
 
 Hiện đã có independent/gold-span runners cho Layer 3 diagnosis và Layer 4
-repair-action. Layer 4 là phân loại thao tác, chưa sinh câu trả lời đã sửa;
-end-to-end vẫn là thiết kế đích, chưa phải runner được triển khai.
+response repair. Layer 4 gom mọi span lỗi của một response, sinh action cho từng
+`span_id` và sinh `fixed_answer` hoàn chỉnh trong cùng một output JSON.
 
 ## Quyết định chính
 
@@ -37,8 +37,8 @@ qa_models/
 │   │   ├── adapter.py         # span-aware classification / prompting
 │   │   ├── records.py
 │   │   └── metrics.py
-│   └── layer4_repair_action/
-│       ├── adapter.py         # span-aware classification / prompting
+│   └── layer4_repair/
+│       ├── adapter.py         # response-level generation / prompting
 │       ├── records.py
 │       └── metrics.py
 ├── pipelines/
@@ -62,7 +62,7 @@ không phải yêu cầu phải có file rỗng ngay từ đầu.
 
 ## Phần nào dùng chung?
 
-### Encoder models
+### Encoder models (Layer 1–3)
 
 PhoBERT, XLM-R, mDeBERTa và mmBERT dùng chung loader/tokenization utilities khi
 API checkpoint cho phép. Tuy nhiên artifact huấn luyện phải tách:
@@ -70,7 +70,6 @@ API checkpoint cho phép. Tuy nhiên artifact huấn luyện phải tách:
 ```text
 artifacts/phobert_base_v2/layer1/  # sequence classification, 4 labels
 artifacts/phobert_base_v2/layer3/  # span-aware diagnosis classification
-artifacts/phobert_base_v2/layer4/  # four-action classification, separate head
 ```
 
 Tầng 2 dùng token classification hoặc start/end head nên không thể dùng lại
@@ -93,8 +92,9 @@ memory, sau đó lần lượt gắn prompt hoặc adapter tương ứng.
   tầng 1 làm input.
 - Tầng 3 nhận gold span (và gold evidence nếu thiết kế model cần evidence) để
   chỉ đo năng lực diagnosis. Runner hiện tại không dùng gold evidence.
-- Tầng 4 nhận gold span và context/question/answer để phân loại repair action;
-  runner độc lập không dùng gold diagnosis/evidence hoặc prediction tầng trước.
+- Tầng 4 nhận toàn bộ gold span cùng context/question/answer, sinh action cho
+  từng span và một fixed answer; runner độc lập không dùng gold
+  diagnosis/evidence hoặc prediction tầng trước.
 
 Chế độ này trả lời: bản thân từng tầng tốt đến đâu khi input phía trước đúng?
 
@@ -105,7 +105,7 @@ Chế độ này trả lời: bản thân từng tầng tốt đến đâu khi i
   → layer 1 label
   → nếu hallucination: layer 2 spans + evidence
   → layer 3 diagnosis cho từng predicted span
-  → layer 4 repair action cho từng predicted span (thiết kế E2E)
+  → layer 4 repair actions + fixed answer hoàn chỉnh
 ```
 
 Nếu tầng 1 dự đoán `no_hallucination`, pipeline dừng và trả danh sách span rỗng.
@@ -115,7 +115,7 @@ span với gold span.
 
 Nên xuất cả hai nhóm kết quả:
 
-- `oracle_layer1`, `oracle_layer2`, `oracle_layer3`;
+- `oracle_layer1`, `oracle_layer2`, `oracle_layer3`, `oracle_layer4`;
 - `end_to_end` và breakdown theo domain, label, số span.
 
 ## Metric contract
@@ -126,28 +126,16 @@ Nên xuất cả hai nhóm kết quả:
 | Tầng 2 span | Exact Match, character IoU, span precision/recall/F1 | Báo cáo cả toàn test và hallucinated-only |
 | Tầng 2 evidence | Evidence EM, character IoU, evidence availability F1 | `evidence = null` là kết quả hợp lệ cho unsupported span |
 | Tầng 3 diagnosis | Accuracy, per-class P/R/F1, Macro-F1, Weighted-F1 | Oracle dùng gold span; E2E dùng matched predicted span |
-| Tầng 4 repair action | Accuracy, per-class P/R/F1, Macro-F1, Weighted-F1 | Gold-span hiện tại; chưa sinh câu trả lời sau sửa |
-| Toàn pipeline | joint exact success, error propagation | Một mẫu đúng hoàn toàn khi label, tập span/evidence và diagnosis đều đúng |
-| Repair/verifier | Faithfulness, PVR | Chỉ dùng khi có response sau sửa và verifier được định nghĩa |
+| Tầng 4 repair action | Accuracy, per-class P/R/F1, Macro-F1 | Chỉ cấu hình có sinh action trên gold span |
+| Tầng 4 fixed answer | Edit P/R/F0.5, Correction Accuracy, SARI, ROUGE-L, Preservation | Edit F0.5 là metric chọn checkpoint chính |
+| Toàn pipeline | F1-R, span partial-credit, chất lượng fixed answer, error propagation | Chấm output cuối và phân rã lỗi theo tầng |
 
 Với nhiều span, không nên tính IoU bằng cách nối chuỗi. Biểu diễn span bằng
 character offsets `(start, end)`, ghép predicted/gold spans one-to-one theo IoU
 lớn nhất, rồi mới tính extraction và diagnosis. Cần chốt một ngưỡng match (ví dụ
 IoU >= 0.5) trước khi chạy thí nghiệm và giữ cố định cho mọi model.
 
-## Faithfulness và PVR
-
-Dataset hiện tại chỉ có `repair_action` ở cấp span; không có `repaired_answer`.
-Vì vậy hiện tại có thể đánh giá classification của `repair_action`, nhưng chưa
-thể tính Faithfulness hoặc Post-repair Verification Rate một cách hợp lệ.
-
-Để tính hai metric này cần bổ sung:
-
-1. đầu ra `repaired_answer` từ một repair stage;
-2. claim splitter;
-3. verifier cố định (NLI, LLM judge hoặc human annotation);
-4. rule pass/fail và version của prompt/checkpoint verifier.
-
-Nếu sửa chữa là mục tiêu chính thức, nên xem sinh câu sửa/verifier là `repair stage` sau tầng 4,
-không gộp ngầm vào diagnosis.
+Layer 4 dùng `fixed_answer` có sẵn trong dữ liệu làm reference. Bộ chấm tự động
+không dùng LLM-as-a-Judge; faithfulness cuối cùng được kiểm chứng bổ trợ bằng
+human evaluation theo kế hoạch thí nghiệm.
 

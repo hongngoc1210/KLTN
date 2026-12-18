@@ -18,7 +18,6 @@ from qa_models.tasks.layer3.encoder_adapter import EncoderLayer3Adapter, PhoBERT
 from qa_models.tasks.layer3.imbalance import EpochWeightedSampler, ImbalanceTrainer, class_weights
 from qa_models.tasks.layer3.labels import DIAGNOSIS_LABELS
 from qa_models.tests.test_layer3 import config, span, tiny_encoder
-from qa_models.tests.test_layer4 import action_encoder, span as action_span
 
 
 def examples():
@@ -189,17 +188,6 @@ class EncoderImbalanceTests(unittest.TestCase):
                 configure(adapter, temporary, class_weighting="typo")
                 with self.assertRaisesRegex(ValueError, "must be one"):
                     adapter._create_trainer(dataset)
-
-    def test_layer4_uses_its_own_action_weights_through_inheritance(self):
-        with TemporaryDirectory() as temporary:
-            adapter = configure(action_encoder(), temporary, class_weighting="inverse_sqrt")
-            dataset = adapter._prepare_dataset([action_span()])
-            trainer = adapter._create_trainer(dataset, dataset)
-            self.assertIsInstance(trainer, ImbalanceTrainer)
-            self.assertEqual(trainer.class_loss_weights.shape, (4,))
-            self.assertEqual(adapter._imbalance_metadata["train_counts"], {
-                "replace_span": 1, "delete_span": 0, "delete_claim": 0, "rewrite_claim": 0,
-            })
 
     def test_train_eval_save_reload_for_both_modes(self):
         for setting in ("class_weighting", "sampling_strategy"):

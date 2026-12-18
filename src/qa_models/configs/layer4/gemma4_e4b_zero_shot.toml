@@ -1,7 +1,7 @@
 [data]
-train_path = "qa_models/data/train.json"
-validation_path = "qa_models/data/dev.json"
-test_path = "qa_models/data/test.json"
+train_path = "qa_models/data/qa_final/train.json"
+validation_path = "qa_models/data/qa_final/dev.json"
+test_path = "qa_models/data/qa_final/test.json"
 id_field = "qa_id"
 context_field = "content"
 question_field = "question"
@@ -9,7 +9,7 @@ answer_field = "answer"
 label_field = "label"
 
 [model]
-name = "gemma4_e4b_zero_shot_layer4_repair_action"
+name = "gemma4_e4b_zero_shot_layer4_repair"
 checkpoint = "google/gemma-4-E4B-it"
 adapter = "qa_models.tasks.layer4.generative_adapter:GenerativeLayer4Adapter"
 family = "generative_llm"
@@ -17,6 +17,7 @@ method = "zero_shot"
 
 [model.params]
 task = "layer4"
+input_mode = "span_only"
 trust_remote_code = false
 hf_token_env = "HF_TOKEN"
 require_hf_token = false
@@ -27,7 +28,7 @@ bnb_4bit_quant_type = "nf4"
 bnb_4bit_use_double_quant = true
 bnb_4bit_compute_dtype = "float16"
 max_input_length = 4096
-max_new_tokens = 64
+max_new_tokens = 512
 
 [training]
 enabled = false
