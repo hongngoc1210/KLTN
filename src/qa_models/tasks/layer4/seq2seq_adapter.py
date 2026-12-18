@@ -27,7 +27,7 @@ from qa_models.prompts.layer4_repair import SEQ2SEQ_PREFIX, _output_schema, targ
 from qa_models.tasks.layer1.progress import EpochProgressCallback
 from qa_models.tasks.layer4.callbacks import MinEpochEarlyStoppingCallback
 from qa_models.tasks.layer4.generative_adapter import parse_repair_output
-from qa_models.tasks.layer4.metrics import validation_metrics
+from qa_models.tasks.layer4.metrics import normalize_text, validation_metrics
 from qa_models.tasks.layer4.records import RepairExample, RepairPrediction
 from qa_models.utils.io import write_json
 
@@ -129,9 +129,22 @@ class Seq2SeqLayer4Adapter(BaseModelAdapter):
         return target_json(example)
 
     def _decode_token_ids(self, token_ids) -> list[str]:
-        """Decode generated or ragged label IDs after replacing Trainer's -100 padding."""
+        """Decode generated or ragged label IDs while preserving visible <unk> tokens."""
         if self.tokenizer is None:
             raise RuntimeError("Tokenizer has not been loaded")
+        unk_id = getattr(self.tokenizer, "unk_token_id", None)
+        all_special_ids = getattr(self.tokenizer, "all_special_ids", None)
+        if unk_id is not None and all_special_ids is not None:
+            # Keep <unk> visible for OOV tokens while removing structural tokens
+            # such as <pad> and </s>.
+            removable = set(all_special_ids) - {unk_id}
+            safe_ids = [
+                [int(index) for index in row if int(index) >= 0 and int(index) not in removable]
+                for row in token_ids
+            ]
+            return self.tokenizer.batch_decode(
+                safe_ids, skip_special_tokens=False, clean_up_tokenization_spaces=False
+            )
         pad_token_id = self.tokenizer.pad_token_id
         if pad_token_id is None:
             pad_token_id = 0
@@ -163,6 +176,18 @@ class Seq2SeqLayer4Adapter(BaseModelAdapter):
             max_length=source_limit,
             padding=False,
         )
+        unk_id = getattr(self.tokenizer, "unk_token_id", None)
+        if unk_id is not None:
+            src_unk_examples = sum(
+                any(int(index) == unk_id for index in row) for row in encoded["input_ids"]
+            )
+            if src_unk_examples:
+                LOGGER.warning(
+                    "Layer-4 Seq2Seq mapped OOV tokens to %s in %d/%d source(s)",
+                    getattr(self.tokenizer, "unk_token", None) or "<unk>",
+                    src_unk_examples,
+                    len(examples),
+                )
         labels = None
         if with_labels:
             targets = [self._target(example) for example in examples]
@@ -174,6 +199,10 @@ class Seq2SeqLayer4Adapter(BaseModelAdapter):
             )["input_ids"]
             decoded = self._decode_token_ids(labels)
             target_limit = int(self.config.model.params.get("max_target_length", 512))
+            whitespace_normalized = 0
+            nfkc_normalized = 0
+            unk_targets = 0
+            unk_sample_ids: list[str] = []
             for example, target, ids, restored in zip(
                 examples, targets, labels, decoded, strict=True
             ):
@@ -182,31 +211,53 @@ class Seq2SeqLayer4Adapter(BaseModelAdapter):
                         f"{example.example_id}: Layer-4 JSON target has {len(ids)} tokens, "
                         f"exceeding max_target_length={target_limit}; increase the limit."
                     )
-                valid_json = True
-                try:
-                    matches = json.loads(_nfc(restored)) == json.loads(_nfc(target))
-                except ValueError:
-                    valid_json = False
-                    matches = False
-                unknown = self.tokenizer.unk_token_id
+                parsed = parse_repair_output(restored, example)
+                expected_repairs = example.gold_repairs if example.requires_actions else None
+                structure_ok = (
+                    not parsed.parse_error
+                    and parsed.fixed_answer is not None
+                    and parsed.repairs == expected_repairs
+                )
+                if not structure_ok:
+                    raise ValueError(
+                        f"{example.example_id}: Layer-4 JSON target structure does not survive "
+                        f"tokenizer encode/decode (error={parsed.error_message!r}). "
+                        f"target={target[:300]!r} restored={restored[:300]!r}"
+                    )
+                exact_fixed = _nfc(parsed.fixed_answer) == _nfc(example.fixed_answer)
+                if exact_fixed:
+                    continue
+                if normalize_text(parsed.fixed_answer) == normalize_text(example.fixed_answer):
+                    whitespace_normalized += 1
+                    continue
+                if normalize_text(unicodedata.normalize("NFKC", parsed.fixed_answer)) == normalize_text(
+                    unicodedata.normalize("NFKC", example.fixed_answer)
+                ):
+                    nfkc_normalized += 1
+                    continue
+                unknown = getattr(self.tokenizer, "unk_token_id", None)
                 unknown_count = (
                     sum(int(index) == unknown for index in ids)
                     if unknown is not None
                     else 0
                 )
-                if not matches and valid_json and unknown_count:
-                    LOGGER.warning(
-                        "%s: Layer-4 target contains %d unsupported token(s); training them as %s",
-                        example.example_id,
-                        unknown_count,
-                        self.tokenizer.unk_token or "<unk>",
-                    )
-                elif not matches:
-                    raise ValueError(
-                        f"{example.example_id}: Layer-4 target does not survive tokenizer "
-                        "encode/decode unchanged. Check unsupported characters or "
-                        "tokenizer normalization before training."
-                    )
+                if unknown_count:
+                    unk_targets += 1
+                    if len(unk_sample_ids) < 5:
+                        unk_sample_ids.append(example.example_id)
+                    continue
+                raise ValueError(
+                    f"{example.example_id}: Layer-4 target fixed_answer altered by tokenizer. "
+                    f"target={example.fixed_answer[:300]!r} restored={parsed.fixed_answer[:300]!r}"
+                )
+            if whitespace_normalized or nfkc_normalized or unk_targets:
+                LOGGER.warning(
+                    "Layer-4 Seq2Seq target tokenizer round-trip summary (%d examples): "
+                    "whitespace_collapsed=%d, nfkc_normalized=%d, contains_unk=%d%s "
+                    "(all JSON schemas and repair actions preserved)",
+                    len(examples), whitespace_normalized, nfkc_normalized, unk_targets,
+                    f" (sample_ids={unk_sample_ids})" if unk_sample_ids else "",
+                )
 
         rows = []
         for index, example in enumerate(examples):

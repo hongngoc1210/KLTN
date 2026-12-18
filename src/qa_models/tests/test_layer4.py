@@ -219,6 +219,92 @@ class Layer4RepairContractTests(unittest.TestCase):
         mt5.tokenizer = _DummyTokenizer()
         self.assertEqual(mt5._decode_token_ids([[1, 2, -100], [3, 4, 5, 6]]), ["1,2,0", "3,4,5,6"])
 
+    def test_seq2seq_dataset_allows_sentencepiece_whitespace_and_nfkc_normalization(self):
+        import re
+        import unicodedata
+        from qa_models.models.mt5_base_layer4 import MT5BaseLayer4Adapter
+        from qa_models.tasks.layer4.seq2seq_adapter import Dataset as _Ds
+
+        item = replace(source(), metadata={
+            **source().metadata,
+            "fixed_answer": "Cường độ 2 s⁻¹.  \n- Kết quả đạt chuẩn…",
+        })
+        ex = repair_examples([item], input_mode="span_only")[0]
+
+        class _SentencePieceLikeTokenizer:
+            pad_token_id = 0
+            unk_token_id = 2
+
+            def __init__(self):
+                self._texts = []
+
+            def __call__(self, texts=None, *, text_target=None, **kwargs):
+                batch = text_target if text_target is not None else texts
+                ids = []
+                for text in batch:
+                    # Simulate SentencePiece collapsing repeated spaces & NFKC
+                    norm = unicodedata.normalize("NFKC", re.sub(r" {2,}", " ", text))
+                    idx = len(self._texts)
+                    self._texts.append(norm)
+                    ids.append([idx + 10])
+                return {"input_ids": ids, "attention_mask": [[1] for _ in ids]}
+
+            def batch_decode(self, id_rows, **kwargs):
+                return [self._texts[row[0] - 10] for row in id_rows]
+
+        mt5 = MT5BaseLayer4Adapter(config("mt5_base"))
+        mt5.tokenizer = _SentencePieceLikeTokenizer()
+        with patch.object(_Ds, "from_list", side_effect=lambda rows: rows, create=True):
+            rows = mt5._dataset([ex], with_labels=True)
+        self.assertEqual(len(rows), 1)
+
+        # Broken JSON structure must still be rejected.
+        class _CorruptTokenizer(_SentencePieceLikeTokenizer):
+            def batch_decode(self, id_rows, **kwargs):
+                return ["not valid json" for _ in id_rows]
+
+        mt5.tokenizer = _CorruptTokenizer()
+        with patch.object(_Ds, "from_list", side_effect=lambda rows: rows, create=True):
+            with self.assertRaises(ValueError):
+                mt5._dataset([ex], with_labels=True)
+
+    def test_seq2seq_preserves_visible_unk_for_oov_tokens(self):
+        from qa_models.models.mt5_base_layer4 import MT5BaseLayer4Adapter
+        from qa_models.tasks.layer4.seq2seq_adapter import Dataset as _Ds
+
+        mt5 = MT5BaseLayer4Adapter(config("mt5_base"))
+
+        class _UnkTokenizer:
+            pad_token_id = 0
+            eos_token_id = 1
+            unk_token_id = 2
+            unk_token = "<unk>"
+            all_special_ids = [0, 1, 2]
+
+            def __call__(self, texts=None, *, text_target=None, **kwargs):
+                batch = text_target if text_target is not None else texts
+                # Simulate an OOV token mapped to unk_token_id=2 inside valid JSON
+                return {"input_ids": [[10, 2, 1] for _ in batch],
+                        "attention_mask": [[1, 1, 1] for _ in batch]}
+
+            def batch_decode(self, id_rows, *, skip_special_tokens=False, **kwargs):
+                assert skip_special_tokens is False
+                # Verify pad/eos removed while unk_token_id=2 kept
+                for row in id_rows:
+                    assert 0 not in row and 1 not in row and 2 in row
+                return [
+                    '{"repairs":[{"span_id":0,"repair_action":"replace_span"}],"fixed_answer":"Đà Nẵng <unk>"}'
+                    for _ in id_rows
+                ]
+
+        mt5.tokenizer = _UnkTokenizer()
+        decoded = mt5._decode_token_ids([[0, 10, 2, 1, -100]])
+        self.assertIn("<unk>", decoded[0])
+        ex = response("span_only")
+        with patch.object(_Ds, "from_list", side_effect=lambda rows: rows, create=True):
+            rows = mt5._dataset([ex], with_labels=True)
+        self.assertEqual(len(rows), 1)
+
 
 class Layer4PipelineTests(unittest.TestCase):
     def test_pipeline_writes_response_level_predictions(self):
