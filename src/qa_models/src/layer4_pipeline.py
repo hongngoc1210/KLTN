@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import asdict
+from time import perf_counter
 
 from qa_models.src.config_loader import load_adapter_class
 from qa_models.src.data import load_examples
@@ -69,7 +70,9 @@ def run_layer4_experiment(config, stage: str) -> dict:
             if not config.training.enabled:
                 # Always persist prompt/demonstration/decoding metadata for zero/few-shot & no-edit runs.
                 adapter.save(output_dir / "artifacts")
+        predict_start = perf_counter()
         predictions = _validate_predictions(examples, adapter.predict(examples))
+        predict_seconds = perf_counter() - predict_start
         metrics = repair_metrics(examples, predictions)
         predicts_actions = config.model.method != "no_edit" and (
             examples[0].requires_actions if examples else mode not in {"direct", "full_guided_no_action"}
@@ -87,6 +90,10 @@ def run_layer4_experiment(config, stage: str) -> dict:
             "uses_gold_evidence": mode in {"span_evidence", "full_guided", "full_guided_no_action"},
             "uses_gold_diagnosis": mode in {"full_guided", "full_guided_no_action"},
             "clean_subset_is_oracle_sanity_only": oracle_guided,
+            "prediction_seconds": predict_seconds,
+            "mean_generated_chars": sum(len(row.raw_output or "") for row in predictions)
+                                    / len(predictions) if predictions else 0.0,
+            "timing_policy": "predict_wall_clock_includes_lazy_initialization",
         })
         write_json(output_dir / "metrics.json", metrics)
         if config.evaluation.save_predictions:

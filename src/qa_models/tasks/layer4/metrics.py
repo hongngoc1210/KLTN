@@ -287,6 +287,10 @@ def repair_metrics(examples, predictions, *, tokenizer: Tokenizer | None = None)
 
     behavior_precision = _safe_div(changed_tp, changed_tp + changed_fp)
     behavior_recall = _safe_div(changed_tp, changed_tp + changed_fn)
+    unchanged_precision = _safe_div(changed_tn, changed_tn + changed_fn)
+    unchanged_recall = _safe_div(changed_tn, changed_tn + changed_fp)
+    changed_f1 = _f_beta(behavior_precision, behavior_recall, beta=1.0)
+    unchanged_f1 = _f_beta(unchanged_precision, unchanged_recall, beta=1.0)
     edit_error = _summarize_edits(tp_err, fp_err, fn_err, edit_by_type_err)
     edit_all = _summarize_edits(tp_all, fp_all, fn_all, edit_by_type_all)
     direct_scope = bool(examples) and all(example.input_mode == "direct" for example in examples)
@@ -314,8 +318,10 @@ def repair_metrics(examples, predictions, *, tokenizer: Tokenizer | None = None)
         "changed_detection": {
             "accuracy": _safe_div(changed_tp + changed_tn, len(examples)),
             "precision": behavior_precision, "recall": behavior_recall,
-            "f1": _safe_div(2 * behavior_precision * behavior_recall,
-                            behavior_precision + behavior_recall),
+            "f1": changed_f1,
+            "changed_f1": changed_f1,
+            "unchanged_f1": unchanged_f1,
+            "macro_f1": (changed_f1 + unchanged_f1) / 2,
             "tp": changed_tp, "fp": changed_fp, "fn": changed_fn, "tn": changed_tn,
         },
     }

@@ -1,0 +1,59 @@
+# ==============================================================================
+# Cấu hình đường dẫn tập trung cho Ablation Study (Local / Colab / Kaggle)
+# ==============================================================================
+# Chỉ cần sửa file này (hoặc copy ra file riêng, vd: colab_paths.toml) rồi truyền
+# `--paths-config qa_models/configs/ablation_paths.toml` vào các lệnh chạy.
+#
+# - Đường dẫn tương đối được tính theo thư mục `src/` của repo.
+# - Đường dẫn tuyệt đối dùng trực tiếp (vd Google Drive trên Colab hoặc /kaggle/working).
+#
+# Ví dụ trên Google Colab (lưu checkpoint & báo cáo thẳng vào Google Drive):
+#   data_dir = "qa_models/data/qa_final"
+#   output_root = "/content/drive/MyDrive/KLTN/qa_outputs"
+#   ablation_config_dir = "qa_models/configs/ablation"
+#   report_dir = "/content/drive/MyDrive/KLTN/qa_reports/ablation"
+#
+# Ví dụ trên Kaggle:
+#   data_dir = "qa_models/data/qa_final"
+#   output_root = "/kaggle/working/qa_outputs"
+#   ablation_config_dir = "/kaggle/working/ablation_configs"
+#   report_dir = "/kaggle/working/qa_reports/ablation"
+
+[paths]
+# Thư mục chứa train.json, dev.json, test.json (bản dữ liệu đóng băng qa_final)
+data_dir = "qa_models/data/qa_final"
+
+# Thư mục gốc chứa toàn bộ outputs/checkpoints của các tầng
+output_root = "qa_models/outputs"
+
+# Thư mục lưu các file .toml sinh ra bởi prepare_ablation và hypothesis_only_data
+ablation_config_dir = "qa_models/configs/ablation"
+
+# Thư mục lưu bảng tổng hợp (collect_ablation) và kết quả bootstrap (paired_bootstrap)
+report_dir = "qa_models/reports/ablation"
+
+[models]
+# Tự chọn các model tốt nhất thực tế từ kết quả GĐ1 trên qa_final:
+#   - Layer 1: viclsr     (Macro-F1 = 0.8475, Acc = 0.8639)
+#   - Layer 2: xlmr_large (Macro-F1 = 0.6542, Span F1 = 0.7677, Ev F1 = 0.5408)
+#   - Layer 3: xlmr_large (Macro-F1 = 0.8671, Acc = 0.8939)
+#   - Layer 4: mt5_base   (Edit F0.5 = 0.4624, SARI = 0.7225, parse_err = 0.00%)
+layer1_config = "qa_models/configs/layer1/viclsr.toml"
+layer2_config = "qa_models/configs/layer2/xlmr_large.toml"
+layer3_configs = ["qa_models/configs/layer3/xlmr_large.toml"]
+layer4_config = "qa_models/configs/layer4/mt5_base.toml"
+
+# Bật true nếu muốn sinh thêm 2 biến thể Layer 3: balanced & weighted_sampling
+optional_imbalance = false
+
+[pretrained_outputs]
+# TÙY CHỌN — chỉ điền nếu checkpoint đã train sẵn nằm ở thư mục khác với `output_root`
+# (ví dụ: thư mục /kaggle/input/... hoặc thư mục cũ trên Google Drive).
+# Trỏ tới thư mục run chứa thư mục con `artifacts/` (hoặc trỏ thẳng vào `artifacts/`).
+# Để "" thì tự dùng đúng đường dẫn bên dưới `output_root`.
+layer1 = ""
+layer2 = ""
+layer3 = ""
+layer4_span_only = ""
+layer4_direct = ""
+layer4_full_guided = ""

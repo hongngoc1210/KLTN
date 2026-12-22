@@ -1,0 +1,53 @@
+["data"]
+"train_path" = "qa_models/data/qa_final/train.json"
+"validation_path" = "qa_models/data/qa_final/dev.json"
+"test_path" = "qa_models/data/qa_final/test.json"
+"id_field" = "qa_id"
+"context_field" = "content"
+"question_field" = "question"
+"answer_field" = "answer"
+"label_field" = "label"
+
+["model"]
+"name" = "mt5_base_layer4_repair_full_guided"
+"checkpoint" = "google/mt5-base"
+"adapter" = "qa_models.models.mt5_base_layer4:MT5BaseLayer4Adapter"
+"family" = "seq2seq"
+"method" = "full_finetuning"
+
+["model"."params"]
+"task" = "layer4"
+"input_mode" = "full_guided"
+"hf_token_env" = "HF_TOKEN"
+"require_hf_token" = false
+"max_target_length" = 512
+
+["training"]
+"enabled" = true
+"seed" = 42
+"epochs" = 10
+"learning_rate" = 0.0001
+"train_batch_size" = 4
+"eval_batch_size" = 8
+"gradient_accumulation_steps" = 4
+"max_length" = 1024
+"output_dir" = "qa_models/outputs/layer4/mt5_base_full_guided"
+
+["training"."params"]
+"weight_decay" = 0.01
+"warmup_ratio" = 0.05
+"logging_steps" = 50
+"save_total_limit" = 2
+"load_best_model_at_end" = true
+"early_stopping_patience" = 2
+"early_stopping_threshold" = 0.0001
+"min_epochs" = 3
+"resume_from_checkpoint" = false
+"fp16" = false
+"bf16" = false
+"keep_best_and_last_only" = true
+
+["evaluation"]
+"split" = "test"
+"batch_size" = 8
+"save_predictions" = true

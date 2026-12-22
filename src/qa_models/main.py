@@ -56,6 +56,13 @@ def _direct_parser() -> argparse.ArgumentParser:
         help="Path to the model experiment TOML file.",
     )
     parser.add_argument(
+        "--paths-config",
+        type=Path,
+        default=None,
+        help="Optional centralized paths TOML (e.g. qa_models/configs/ablation_paths.toml) "
+             "to override data_dir and output_root on Colab/Kaggle.",
+    )
+    parser.add_argument(
         "--stage",
         choices=("train", "evaluate", "all"),
         default="all",
@@ -89,9 +96,14 @@ def main() -> None:
 
     args = _direct_parser().parse_args()
     config = load_config(args.config_file)
+    if args.paths_config is not None:
+        from qa_models.src.ablation import apply_paths_to_config, load_ablation_paths
+        config = apply_paths_to_config(config, load_ablation_paths(args.paths_config))
 
     logger = logging.getLogger("qa_models.main")
     logger.info("Config file: %s", config.config_path)
+    if args.paths_config is not None:
+        logger.info("Paths config: %s (output_dir=%s)", args.paths_config, config.training.output_dir)
     logger.info("Selected model: %s", config.model.name)
     logger.info("Checkpoint: %s", config.model.checkpoint)
     logger.info("Adapter: %s", config.model.adapter)

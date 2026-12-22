@@ -5,6 +5,8 @@ tầng 3 và repair response-level tầng 4. Cấu hình, metric và lệnh ch�
 [Layer 3 diagnosis](tasks/layer3/README.md).
 Layer 4 sinh đồng thời repair action theo span và fixed answer hoàn chỉnh:
 [Layer 4 hallucination repair](tasks/layer4/README.md).
+Các lệnh chuẩn bị dữ liệu/config ablation, chạy cascade bốn tầng và tổng hợp
+bảng kết quả: [Ablation QA](ABLATION.md).
 Kiến trúc đích gồm bốn tầng và hai chế độ đánh giá. Quyết định chia sẻ backbone,
 tách task head và cách đánh giá end-to-end được mô tả trong
 [ARCHITECTURE.md](ARCHITECTURE.md).

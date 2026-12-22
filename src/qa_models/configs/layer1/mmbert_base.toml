@@ -1,7 +1,7 @@
 [data]
-train_path = "qa_models/data/train.json"
-validation_path = "qa_models/data/dev.json"
-test_path = "qa_models/data/test.json"
+train_path = "qa_models/data/qa_final/train.json"
+validation_path = "qa_models/data/qa_final/dev.json"
+test_path = "qa_models/data/qa_final/test.json"
 id_field = "qa_id"
 context_field = "content"
 question_field = "question"
