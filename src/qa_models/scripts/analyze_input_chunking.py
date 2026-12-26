@@ -107,9 +107,9 @@ def _token_analyzer(config):
 
     params = config.model.params
     task = str(params.get("task", "layer1"))
-    if task != "layer1":
+    if task not in {"layer1", "layer2"}:
         raise ValueError(
-            f"--tokenize currently supports Layer-1 configs only (got task={task!r})"
+            f"--tokenize currently supports Layer-1 and Layer-2 configs only (got task={task!r})"
         )
     token_env = str(params.get("hf_token_env", "HF_TOKEN"))
     hf_token = os.environ.get(token_env)
@@ -137,7 +137,8 @@ def _token_analyzer(config):
     max_length = int(
         params.get("max_input_length", config.training.max_length)
     )
-    truncation = params.get("truncation", "only_second")
+    default_truncation = "longest_first" if task == "layer2" else "only_second"
+    truncation = params.get("truncation", default_truncation)
     demonstrations: list[Example] = []
     if is_generative and config.model.method == "few_shot":
         from qa_models.tasks.layer1.few_shot_adapter import (
@@ -193,14 +194,23 @@ def _token_analyzer(config):
             effective_truncation: bool | str = True
             input_format = "chat_prompt"
         else:
-            if adapter is None or not hasattr(adapter, "_build_text_pair"):
-                raise RuntimeError("Encoder adapter does not expose _build_text_pair")
-            text_a, text_b = adapter._build_text_pair(as_example(row))
-            without_context, _ = adapter._build_text_pair(
-                as_example(row, include_context=False)
-            )
+            if adapter is None:
+                raise RuntimeError("Encoder adapter could not be initialized")
+            if task == "layer2" and hasattr(adapter, "_text_pair"):
+                text_a, text_b, _ = adapter._text_pair(as_example(row))
+                without_context, _, _ = adapter._text_pair(
+                    as_example(row, include_context=False)
+                )
+                input_format = "layer2_bio_text_pair"
+            elif hasattr(adapter, "_build_text_pair"):
+                text_a, text_b = adapter._build_text_pair(as_example(row))
+                without_context, _ = adapter._build_text_pair(
+                    as_example(row, include_context=False)
+                )
+                input_format = "encoder_text_pair"
+            else:
+                raise RuntimeError("Encoder adapter does not expose _text_pair or _build_text_pair")
             effective_truncation = truncation
-            input_format = "encoder_text_pair"
         full = tokenizer(text_a, text_b, truncation=False, padding=False)
         full_length = len(full["input_ids"])
         qa_length = len(tokenizer(without_context, truncation=False)["input_ids"])

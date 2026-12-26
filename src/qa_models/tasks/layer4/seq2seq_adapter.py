@@ -81,16 +81,29 @@ class Seq2SeqLayer4Adapter(BaseModelAdapter):
             raise RuntimeError(f"Required Hugging Face token {name!r} is not set")
         return token
 
+    def _load_tokenizer(self, source: str | Path, *, local_files_only: bool = False):
+        token = None if local_files_only else self._hf_token()
+        kwargs = {"local_files_only": local_files_only}
+        if token is not None:
+            kwargs["token"] = token
+        try:
+            return AutoTokenizer.from_pretrained(source, use_fast=True, **kwargs)
+        except ValueError as error:
+            # Transformers 5.x may misroute SentencePiece spiece.model (e.g. google/mt5-base)
+            # into TikToken conversion when use_fast=True. Fall back to the slow SentencePiece
+            # tokenizer cleanly.
+            LOGGER.warning(
+                "Fast tokenizer loading failed for %s (%s); falling back to use_fast=False",
+                source, error,
+            )
+            return AutoTokenizer.from_pretrained(source, use_fast=False, **kwargs)
+
     def _load_base(self) -> None:
         if self.tokenizer is not None and self.model is not None:
             return
         set_seed(self.config.training.seed)
         token = self._hf_token()
-        self.tokenizer = AutoTokenizer.from_pretrained(
-            self.config.model.checkpoint,
-            token=token,
-            use_fast=True,
-        )
+        self.tokenizer = self._load_tokenizer(self.config.model.checkpoint)
         self.model = AutoModelForSeq2SeqLM.from_pretrained(
             self.config.model.checkpoint,
             token=token,
@@ -291,6 +304,12 @@ class Seq2SeqLayer4Adapter(BaseModelAdapter):
         warmup_steps = 0 if inference else self._warmup_steps(train_size)
         if not inference:
             LOGGER.info("Layer-4 Seq2Seq scheduler warmup_steps=%d", warmup_steps)
+        use_bf16 = bool(params.get("bf16", False))
+        if use_bf16:
+            import torch
+            if not (torch.cuda.is_available() and torch.cuda.is_bf16_supported()):
+                LOGGER.warning("GPU does not support bf16; falling back to fp32 (bf16=False)")
+                use_bf16 = False
         return Seq2SeqTrainingArguments(
             output_dir=str(training.output_dir / "checkpoints"),
             num_train_epochs=training.epochs,
@@ -317,7 +336,7 @@ class Seq2SeqLayer4Adapter(BaseModelAdapter):
             seed=training.seed,
             data_seed=training.seed,
             fp16=bool(params.get("fp16", False)),
-            bf16=bool(params.get("bf16", False)),
+            bf16=use_bf16,
             report_to=[],
             disable_tqdm=True,
             remove_unused_columns=True,
@@ -375,7 +394,7 @@ class Seq2SeqLayer4Adapter(BaseModelAdapter):
     def _check_saved_tokenizer(self, directory: Path) -> None:
         if self.tokenizer is None:
             raise RuntimeError("Tokenizer has not been loaded")
-        saved = AutoTokenizer.from_pretrained(directory, local_files_only=True, use_fast=True)
+        saved = self._load_tokenizer(directory, local_files_only=True)
         if saved.get_vocab() != self.tokenizer.get_vocab():
             raise ValueError(f"Incompatible Layer-4 Seq2Seq tokenizer in {directory}")
 
@@ -461,11 +480,7 @@ class Seq2SeqLayer4Adapter(BaseModelAdapter):
             raise FileNotFoundError(f"Artifact directory does not exist: {artifact_dir}")
         self._validate_artifact_metadata(artifact_dir)
         token = self._hf_token()
-        self.tokenizer = AutoTokenizer.from_pretrained(
-            artifact_dir,
-            token=token,
-            use_fast=True,
-        )
+        self.tokenizer = self._load_tokenizer(artifact_dir)
         self.model = AutoModelForSeq2SeqLM.from_pretrained(artifact_dir, token=token)
         if getattr(self.model.config, "layer4_training_policy", None) != self.training_policy:
             raise ValueError(
